@@ -2,7 +2,7 @@
 // pytest 결과는 examples/shop을 실제로 돌려 저장한 fixtures/pytest-result.xml을 씁니다.
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { after, test } from "node:test";
@@ -47,4 +47,34 @@ test("길이 끊긴 지도는 거절한다", () => {
   const L = JSON.parse(readFileSync(path.join(shop, "logic.json"), "utf8")); L.edges = L.edges.filter((e) => e.to !== "stk");
   writeFileSync(at("broken.json"), JSON.stringify(L));
   assert.equal(run("check-logic.mjs", at("broken.json"), "--target", shop).status, 1);
+});
+
+test("지도를 이미지 없이 세 형식의 보고서로 넣는다", () => {
+  const L = JSON.parse(readFileSync(path.join(shop, "logic.json"), "utf8")); L.nodes[0].tasks = ["T01"]; L.nodes[0].sub = 'a_b "c" 50% <x> {y}';
+  writeFileSync(at("l.json"), JSON.stringify(L)); writeFileSync(at("v.json"), JSON.stringify([{ id: "T01", verdict: "일치" }]));
+  writeFileSync(at("maps.json"), JSON.stringify({ out: "map.html", overview: "l.json", verdicts: "v.json" })); writeFileSync(at("report.md"), "# 보고서\n\n{{로직 지도}}\n\n끝\n");
+  const r = run("map-md.mjs", at("maps.json"), "--report", at("report.md")); assert.equal(r.status, 0, r.stderr);
+  const [g, v, t] = ["github", "velog", "text"].map((f) => readFileSync(at(`report-${f}.md`), "utf8"));
+  for (const s of [g, v, t]) { assert.doesNotMatch(s, /!\[|\]\(|\{\{로직/); assert.match(s, /끝\n$/); for (const n of L.nodes) assert.ok(s.replaceAll("\\%", "%").includes(n.title), n.title); }
+  assert.equal(g.match(/-->/g).length, L.edges.length); assert.match(g, /🟢T01/); assert.ok(g.includes("#quot;c#quot; 50% #lt;x#gt;"));
+  assert.equal(v.match(/\\longrightarrow|\\downarrow/g).length, L.edges.length); assert.ok(v.includes('a\\_b "c" 50\\% <x> \\{y\\}'));
+  assert.equal(t.match(/─▶ (\d+\.|■)|^▼$/gm).length, L.edges.length);
+  writeFileSync(at("noslot.md"), "# 자리 없음\n"); assert.equal(run("map-md.mjs", at("maps.json"), "--report", at("noslot.md")).status, 2);
+});
+
+test("명세 입력을 그대로 넣어 모두 같을 때만 일치 초안이 된다", () => {
+  const w = at("direct"), t = path.join(w, "repo"), put = (f, s) => { mkdirSync(path.dirname(path.join(w, f)), { recursive: true }); writeFileSync(path.join(w, f), typeof s === "string" ? s : JSON.stringify(s)); };
+  put("repo/src/a.mjs", "export function add(i) { return { sum: i.a + i.b }; }\nexport const same = () => 1;\n");
+  const tests = [{ scenario: "정상", input: { a: 1, b: 2 }, expected: { sum: 3 } }, { scenario: "음수", input: { a: -1, b: 0 }, expected: { sum: -1 } }];
+  const spec = { A1: tests, A2: [tests[0], { ...tests[1], expected: { sum: 9 } }], A3: tests.map((x) => ({ ...x, input: { x: x.input.a, y: x.input.b } })), A4: tests.map((x) => ({ ...x, expected: 1 })) };
+  for (const [id, s] of Object.entries(spec)) put(`spec/${id}.json`, { id, tests: s });
+  put("spec/index.json", Object.keys(spec).map((id) => ({ id }))); put("tests.json", { summary: {}, failed: [] });
+  put("coverage.json", Object.fromEntries(Object.keys(spec).map((id) => [id, { covered: 0, total: 2, testFiles: [] }])));
+  put("ad.mjs", "export default (i, fn) => fn({ a: i.x, b: i.y });\n");
+  put("links.json", { A1: "src/a.mjs#add", A2: "src/a.mjs#add", A3: { fn: "src/a.mjs#add", adapter: "ad.mjs" }, A4: "src/a.mjs#same" });
+  const r = run("run-spec.mjs", t, w, "--links", path.join(w, "links.json")); assert.equal(r.status, 0, r.stdout + r.stderr);
+  const d = JSON.parse(readFileSync(path.join(w, "direct.json"), "utf8"));
+  assert.deepEqual(Object.values(d).map((x) => `${x.covered}/${x.total}`), ["2/2", "1/2", "2/2", "2/2"]); assert.equal(d.A1.evidence, "src/a.mjs:1");
+  assert.deepEqual(JSON.parse(run("draft-verdicts.mjs", w).stdout).map((v) => v.verdict), ["일치", "확인 불가", "확인 불가", "확인 불가"]);
+  put("links.json", { A1: "../ad.mjs#default" }); assert.equal(run("run-spec.mjs", t, w, "--links", path.join(w, "links.json")).status, 1);
 });

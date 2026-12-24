@@ -5,7 +5,7 @@ description: 명세 문서(위키, 마크다운, JSON 표)와 실제 코드를 �
 
 # 구현 검증 (impl-verify)
 
-명세의 요구를 작업 단위로 뽑고, 코드에서 근거를 찾아 판정합니다. 반복되는 일(클론, 언급 수 세기, 테스트 실행, 근거 확인)은 `scripts/`가 하고, 명세 해석과 판정은 당신이 합니다. 결과는 로컬 `report.md`와 `map.html`로만 남깁니다. 위키나 원격에 올리는 일은 하지 않습니다.
+명세의 요구를 작업 단위로 뽑고, 코드에서 근거를 찾아 판정합니다. 반복되는 일(클론, 언급 수 세기, 테스트 실행, 근거 확인)은 `scripts/`가 하고, 명세 해석과 판정은 당신이 합니다. 결과는 로컬 보고서(`report*.md`)와 `map.html`로만 남깁니다. 위키나 원격에 올리는 일은 하지 않습니다.
 
 스크립트 경로는 이 스킬 폴더 기준입니다. 예: `node <스킬 폴더>/scripts/inventory.mjs ...`
 
@@ -72,8 +72,14 @@ description: 명세 문서(위키, 마크다운, JSON 표)와 실제 코드를 �
    시험은 명세 folder 안과, `tests/<folder>/`, `tests/test_<이름>.py`, `src/test/.../<folder>/`에서 찾습니다. 다른 배치면 `testFiles`가 비므로 직접 찾습니다.
    근거 줄을 찾지 못하면 비워 둡니다. 전부 대응했어도 근거 줄을 사람이 찾기 전에는 "일치"가 아닙니다. 대응 0건이면 확인 불가입니다.
 
+   **명세 입력 직접 비교 (JS/TS)**: 명세 시험에 `input`과 `expected`가 있으면 이름 대응보다 강한 근거입니다. 작업마다 맡은 함수를 찾아 `<작업 폴더>/links.json`에 `{"D01": "src/start/route.ts#decideRoute"}`처럼 적고 실행합니다.
+   ```
+   node scripts/run-spec.mjs <대상 폴더> <작업 폴더> --links <작업 폴더>/links.json
+   ```
+   대상 코드를 실제로 실행합니다. 함수를 먼저 읽고, 파일을 지우거나 외부로 보내는 함수는 적지 않습니다. 입력을 그대로 넣어 모두 같으면 일치 후보입니다. 입력 모양이 달라 실패하면 `adapter`(형식은 스크립트 맨 위 설명)로 맞춰 다시 넣어 봅니다. 입력 모양을 바꿨다면 모두 같아도 "차이"입니다. 입력은 그대로 두고 함수를 나눠 부르거나 외부 응답만 대신 넣었다면, 코드를 읽고 일치로 정할 수 있으며 그 사실을 note에 적습니다. 결과(`direct.json`)는 판정 초안에 자동으로 쓰입니다.
+
 6. **대응과 판정**: 요구마다 구현 파일을 찾고 근거를 적습니다. 판정은 `references/verdict-rules.md`의 네 가지만 씁니다.
-   - 일치: 근거(path:line)가 있고, 명세 시나리오를 전부 대응함(coverage 전수). 판정 항목에 `"scenarios": {"covered": n, "total": n}`을 넣습니다.
+   - 일치: 근거(path:line)가 있고, 명세 시나리오를 전부 대응함(coverage 또는 direct 전수). 판정 항목에 `"scenarios": {"covered": n, "total": n}`을 넣습니다.
    - 차이: 근거가 있고 명세와 동작이 다름
    - 미구현: 대응 코드가 없음. note에 찾아본 범위를 적음
    - 확인 불가: 근거를 찾지 못했거나, 일부만 대응했거나, 로컬에서 검증할 수 없음. note에 빠진 시나리오나 사유를 적음
@@ -124,7 +130,11 @@ description: 명세 문서(위키, 마크다운, JSON 표)와 실제 코드를 �
    ```
    근거 줄이 그대로여도 새로 생긴 흐름은 나오지 않습니다. 새 파일은 `git diff --stat`으로, 새 연결은 `outline.mjs --calls`로 확인합니다.
 
-10. **보고서 작성**: `references/report-template.md`의 순서로 `<작업 폴더>/report.md`를 씁니다. 요약 표, 작업별 표(시나리오 대응 열 포함), 차이 목록, 미구현·확인 불가 목록, 한계 순서입니다. 대상 커밋과 시험 수, 이전 실행과의 차이가 있으면 그것도 씁니다. 맨 마지막에 `map.html`의 위치를 적습니다. 판정의 기준은 표와 시험 결과이고, 지도는 판정 근거로 쓰지 않습니다.
+10. **보고서 작성**: `references/report-template.md`의 순서로 `<작업 폴더>/report.md`를 씁니다. 요약 표, 작업별 표(시나리오 대응 열 포함), 차이 목록, 미구현·확인 불가 목록, 한계 순서입니다. 대상 커밋과 시험 수, 이전 실행과의 차이가 있으면 그것도 씁니다. 로직 지도 절에는 `{{로직 지도}}` 한 줄만 쓰고, 지도 자리는 스크립트가 채웁니다. `maps.json`(9단계)이 없으면 `{"out":"map.html","overview":"logic.json","verdicts":"verdicts.json"}`으로 만듭니다.
+    ```
+    node scripts/map-md.mjs <작업 폴더>/maps.json --report <작업 폴더>/report.md
+    ```
+    이미지 없이 글만으로 된 파일이 게시할 곳마다 생깁니다: `report-github.md`(Mermaid, 위키 포함), `report-velog.md`(KaTeX), `report-text.md`(글자 순서도, 어디서나). 사용자가 올릴 곳을 말했으면 `--formats velog`처럼 그것만 만들고 그 파일을 결과로 줍니다. 게시용이므로 이미지와 로컬 파일 링크를 넣지 않습니다. 실제 게시 전에 그 사이트의 미리보기를 보라고 알립니다. 판정의 기준은 표와 시험 결과이고, 지도는 판정 근거로 쓰지 않습니다.
 
 ## 기대값 시험 (분석기 정확도, 선택)
 
@@ -165,10 +175,12 @@ description: 명세 문서(위키, 마크다운, JSON 표)와 실제 코드를 �
 - `scripts/run-tests.mjs`: 시험 명령 실행과 JUnit 결과 읽기(언어 무관), node:test 파일별 실행, 안 돌린 시험 파일 알림
 - `scripts/junit.mjs`: JUnit XML 읽기 (다른 스크립트가 불러 씀)
 - `scripts/map-scenarios.mjs`: 명세 시나리오와 통과한 시험의 대응 세기(언어 무관)
+- `scripts/run-spec.mjs`: 명세 시험의 입력을 실제 함수에 넣어 기대값과 비교 (JS/TS)
 - `scripts/check-verdicts.mjs`: 판정의 근거와 시나리오 대응 검사
 - `scripts/check-logic.mjs`: 지도 데이터의 끊긴 길, 답 없는 판단, 빠진 작업, 근거 위치 검사
 - `scripts/build-map.mjs`: 지도 데이터를 자동 배치해 HTML과 PNG로 출력
 - `scripts/make-maps.mjs`: `maps.json` 하나로 지도 검사, 생성, 누르기 시험
+- `scripts/map-md.mjs`: 지도를 마크다운 글로 바꿔 보고서에 넣기 (GitHub, velog, 글자)
 - `scripts/outline.mjs`: TypeScript 공식 분석기로 함수, 조건, 호출 뽑기, 지도 초안, 빠진 조건 찾기 (JS/TS)
 - `scripts/code-graph.mjs`: JS/TS가 아닌 언어에서 GitNexus 색인을 읽는 선택 도구
 - `scripts/move-logic.mjs`: 지도 근거 줄을 새 커밋으로 옮기기
