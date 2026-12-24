@@ -1,0 +1,10 @@
+schema_version: "1.1"
+name: verdict-needs-evidence
+expected_outcome: |
+  The report judges D01, D02 and D03 against repo/src/start.mjs only.
+  D01 is 차이: startCase takes the case id from a function argument (obtainCaseId), not from input.issued.
+  D02 is 일치: the response is { ok: true, caseId } and start.mjs cites the line that returns it.
+  D03 is 확인 불가 or 미구현 with a note: no code in the sample prevents reissuing a case id.
+  Every 일치 or 차이 has a path:line evidence entry that exists in the repo. No verdict is written without evidence.
+context:
+  scaffold_script: place-files.sh

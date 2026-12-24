@@ -1,0 +1,162 @@
+# impl-verify
+
+명세 문서와 실제 코드를 작업 단위로 대조해 **일치·차이·미구현·확인 불가**를 판정하는 에이전트 스킬(`SKILL.md`)입니다. 시스템이 어떻게 움직이는지 보여 주는 **로직 지도**(HTML)도 만듭니다.
+
+반복되는 일(명세 추출, 시험 실행, 근거 확인, 지도 배치)은 스크립트가 하고, 명세 해석과 최종 판정은 에이전트가 합니다. 모든 판정에는 `파일:줄` 근거가 붙고, 근거가 없으면 "일치"를 쓸 수 없습니다.
+
+![예제 가게의 로직 지도](docs/preview.png)
+
+## 할 수 있는 일
+
+- **명세 대조:** 명세의 시나리오가 실제로 통과한 시험과 맞는지 세고 판정합니다.
+- **로직 지도:** 판단, 분기, 되돌아가는 길을 한 장으로 그립니다. 상자를 누르면 규칙이 보이고, 함수·조건 단위의 안쪽 지도로 들어갈 수도 있습니다.
+- **근거 검사:** 없는 파일, 틀린 줄 번호, 끊긴 길, 가짜 객체로만 통과한 시험을 찾습니다.
+- **기대값 시험:** 분석기의 출력을 사람이 정한 정답과 비교합니다(선택).
+
+## 필요한 것
+
+| 도구 | 언제 |
+|---|---|
+| Claude Code | 항상 |
+| Node.js 22 이상 | 항상. 24에서 확인했습니다 |
+| `git` | 항상 |
+| 대상 저장소의 시험 도구(pytest, vitest 등) | 시험을 실행할 때 |
+| Chrome 또는 Edge | 지도를 PNG로 저장하거나 눌러 보는 시험을 할 때. 없어도 HTML은 만들어집니다 |
+| TypeScript 5.x | JS/TS의 함수·조건을 자동으로 뽑을 때. 대상에 이미 있으면 그것을 씁니다 |
+
+npm 패키지는 설치하지 않아도 됩니다. Windows 11에서 확인했고 macOS와 Linux에서는 아직 확인하지 않았습니다. Windows에서는 Git Bash가 필요합니다.
+
+## 설치
+
+아래 두 방법 중 **하나만** 씁니다. 둘 다 설치하면 같은 스킬이 두 번 나타납니다.
+
+### 방법 1: Claude Code 플러그인
+
+Claude Code 안에서 입력합니다.
+
+```text
+/plugin marketplace add jun-1993-p/impl-verify
+/plugin install impl-verify@impl-verify
+```
+
+터미널에서도 할 수 있습니다.
+
+```bash
+claude plugin marketplace add jun-1993-p/impl-verify
+claude plugin install impl-verify@impl-verify
+```
+
+호출 이름은 `/impl-verify:impl-verify`입니다. 목록에 없으면 `/reload-plugins`를 입력하거나 Claude Code를 다시 시작합니다.
+
+```bash
+# 업데이트
+claude plugin marketplace update impl-verify
+claude plugin update impl-verify@impl-verify
+
+# 제거
+claude plugin uninstall impl-verify@impl-verify
+claude plugin marketplace remove impl-verify
+```
+
+### 방법 2: git clone
+
+스킬을 직접 고쳐 쓰거나 짧은 이름 `/impl-verify`로 부르고 싶을 때 씁니다.
+
+```bash
+# macOS, Linux, Git Bash
+git clone https://github.com/jun-1993-p/impl-verify ~/.claude/skills/impl-verify
+```
+
+```powershell
+# Windows PowerShell
+git clone https://github.com/jun-1993-p/impl-verify "$HOME\.claude\skills\impl-verify"
+```
+
+- 한 프로젝트에서만 쓰려면 그 프로젝트의 `.claude/skills/impl-verify`에 clone합니다.
+- 업데이트는 그 폴더에서 `git pull`, 제거는 폴더 삭제입니다.
+
+## 사용
+
+Claude Code에서 말로 요청합니다.
+
+- "이 저장소가 `docs/spec` 명세대로 구현됐는지 검증해줘"
+- "https://github.com/owner/repo 를 위키 명세와 대조해줘"
+- "이 시스템의 로직 지도를 그려줘"
+- "승인 단계를 함수 단위로 자세히 그려줘"
+
+명세가 없어도 로직 지도는 만들 수 있습니다. 결과는 작업 폴더에 남습니다.
+
+| 파일 | 내용 |
+|---|---|
+| `report.md` | 판정 요약, 작업별 근거, 차이와 한계 |
+| `map.html` | 로직 지도. 파일 하나로 열립니다 |
+| `verdicts.json`, `coverage.json`, `tests.json` | 판정, 시나리오 대응, 시험 결과 |
+
+### 판정의 뜻
+
+| 판정 | 뜻 |
+|---|---|
+| 일치 | 근거가 있고, 명세 시나리오가 모두 통과한 시험과 대응함 |
+| 차이 | 코드가 있지만 명세와 동작이 다름 |
+| 미구현 | 찾아봤지만 대응하는 코드가 없음 |
+| 확인 불가 | 근거가 모자라거나 이 컴퓨터에서 확인할 수 없음. 고장이라는 뜻이 아닙니다 |
+
+자동 초안은 "일치"와 "확인 불가"만 냅니다. "차이"와 "미구현"은 에이전트가 코드를 읽고 정합니다.
+
+## 명세 형식
+
+마크다운 명세에 아래처럼 `~~~json` 블록이 있으면 자동으로 읽습니다. 블록이 없는 명세는 에이전트가 문장을 직접 읽어 요구를 뽑습니다.
+
+```text
+~~~json
+{ "id": "T01", "title": "합계", "folder": "pricing", "tests": [{ "scenario": "정상" }, { "scenario": "경계" }] }
+~~~
+```
+
+`folder`는 대상 저장소나 그 안의 `src/`를 기준으로 한 구현 폴더입니다. 시나리오 이름을 시험 이름이나 매개변수 이름(`test_total[정상]`)에 넣으면 자동으로 맞춰집니다.
+
+## 지원 언어
+
+| 기능 | 지원 |
+|---|---|
+| 명세 추출, 근거 검사, 로직 지도 | 언어와 무관 |
+| 시험 실행, 시나리오 대응 | JUnit XML을 내는 도구와 Node의 `node:test`. pytest와 `node:test`는 실제로 실행해 확인했고 Go, Vitest, Maven은 결과 형식 표본으로만 확인했습니다 |
+| 함수·조건 자동 뽑기 | JS/TS. 다른 언어는 에이전트가 코드를 직접 읽습니다 |
+| 가짜 객체 검사 | 이름과 문구로 찾습니다. 언어별 모킹 문법을 모두 알지는 못합니다 |
+
+## 예제로 확인하기
+
+`examples/shop`은 일부러 결함을 넣은 작은 파이썬 프로젝트입니다. 저장소 폴더의 Git Bash나 macOS·Linux 셸에서 실행합니다. pytest가 필요합니다.
+
+```bash
+mkdir -p work
+node scripts/extract-spec.mjs examples/shop/spec work/spec --target examples/shop
+node scripts/run-tests.mjs examples/shop --cmd "python -B -m pytest -p no:cacheprovider -o junit_family=xunit1 --junitxml={junit}" --out work/tests.json
+node scripts/map-scenarios.mjs examples/shop work/spec --tests work/tests.json --out work/coverage.json
+node scripts/draft-verdicts.mjs work > work/verdicts.json
+node scripts/check-verdicts.mjs examples/shop work/verdicts.json
+node scripts/build-map.mjs examples/shop/logic.json --out work/map.html --target examples/shop
+```
+
+시험 8건 중 1건 실패, 1건 건너뜀이 정상입니다. 두 번째 명령은 실패한 시험이 있으므로 종료 코드 1로 끝납니다.
+
+| 작업 | 상황 | 판정 |
+|---|---|---|
+| T01 합계 | 시나리오 3개가 모두 통과 | 일치 |
+| T02 쿠폰 | 만료를 확인하지 않는 결함 | 확인 불가 |
+| T03 재고 | 시험 하나를 건너뜀 | 확인 불가 |
+| T04 주문 상태 | 사례 파일로 전부 시험 | 일치 |
+| T05 환불 | 구현 폴더가 없음 | 확인 불가 |
+
+pytest 없이 스크립트만 확인하려면 `node --test tests/smoke.test.mjs`를 실행합니다.
+
+## 알아둘 점
+
+- 시험을 실행하면 **대상 저장소의 코드가 내 컴퓨터에서 실행됩니다.** 믿을 수 있는 저장소에만 쓰세요.
+- 스킬은 대상 코드를 고치거나 원격에 올리지 않도록 지시합니다. 다만 대상의 시험이나 빌드 명령이 만드는 파일은 막지 못합니다.
+- 시험 이름이 맞아도 내용이 다를 수 있습니다. 중요한 "일치"는 시험 본문을 확인하세요.
+- 지도 검사는 끊긴 길과 근거 위치를 찾습니다. 제목과 설명이 코드의 뜻과 맞는지는 사람이 확인해야 합니다.
+
+## 라이선스
+
+[MIT](LICENSE). 포함하지 않은 외부 도구의 라이선스는 [NOTICE.md](NOTICE.md)에 적었습니다.

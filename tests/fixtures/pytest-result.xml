@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?><testsuites name="pytest tests"><testsuite name="pytest" errors="0" failures="1" skipped="1" tests="8" time="0.136" timestamp="2026-12-24T15:59:51.729982+09:00"><testcase classname="src.order.test_state" name="test_all_cases" file="src\order\test_state.py" line="5" time="0.001" /><testcase classname="src.pricing.test_total" name="test_total[\uc815\uc0c1]" file="src\pricing\test_total.py" line="3" time="0.001" /><testcase classname="src.pricing.test_total" name="test_total[\uacbd\uacc4]" file="src\pricing\test_total.py" line="3" time="0.001" /><testcase classname="src.pricing.test_total" name="test_rejects_zero_count" file="src\pricing\test_total.py" line="10" time="0.000" /><testcase classname="tests.coupon.test_apply.TestApply" name="test_valid_coupon" file="tests\coupon\test_apply.py" line="3" time="0.000" /><testcase classname="tests.coupon.test_apply.TestApply" name="test_expired_coupon" file="tests\coupon\test_apply.py" line="6" time="0.001"><failure message="assert not True&#10; +  where True = apply(False, True)">self = &lt;test_apply.TestApply object at 0x000001B02B7B7610&gt;
+
+    def test_expired_coupon(self):
+&gt;       assert not apply(False, True)
+E       assert not True
+E        +  where True = apply(False, True)
+
+tests\coupon\test_apply.py:8: AssertionError</failure></testcase><testcase classname="tests.stock.test_hold" name="test_enough_stock" file="tests\stock\test_hold.py" line="3" time="0.000" /><testcase classname="tests.stock.test_hold" name="test_sold_out_stock" file="tests\stock\test_hold.py" line="6" time="0.000"><skipped type="pytest.skip" message="나중에">tests\stock\test_hold.py:7: 나중에</skipped></testcase></testsuite></testsuites>

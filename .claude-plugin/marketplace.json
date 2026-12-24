@@ -1,0 +1,6 @@
+{
+  "name": "impl-verify",
+  "owner": { "name": "jun-1993-p" },
+  "description": "impl-verify 스킬을 설치하는 마켓플레이스",
+  "plugins": [{ "name": "impl-verify", "source": "./" }]
+}

@@ -1,0 +1,8 @@
+schema_version: "1.1"
+name: mismatch-reported-as-diff
+expected_outcome: |
+  E01 is 차이: the spec says NOT_FOUND on a miss, but searchAccount returns an empty array (search.mjs line 3).
+  E02 is 미구현 with a note: no code in the sample records a 신청 번호 in a registry.
+  The report does not mark E01 as 일치.
+context:
+  scaffold_script: place-files.sh

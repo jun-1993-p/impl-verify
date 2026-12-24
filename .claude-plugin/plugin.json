@@ -1,0 +1,10 @@
+{
+  "name": "impl-verify",
+  "version": "1.0.0",
+  "description": "명세와 코드를 작업 단위로 대조해 판정하고, 시스템의 로직 지도를 그리는 스킬",
+  "author": { "name": "jun-1993-p" },
+  "homepage": "https://github.com/jun-1993-p/impl-verify",
+  "repository": "https://github.com/jun-1993-p/impl-verify",
+  "license": "MIT",
+  "keywords": ["korean", "spec", "verification", "logic-map", "testing"]
+}
