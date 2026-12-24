@@ -9,10 +9,11 @@
 ```json
 {
   "title": "시스템 로직 지도",
+  "headline": "금액을 정하고, 재고와 결제를 확인해 주문을 마칩니다",
   "intro": "무엇이 어디로 이어지는지 한두 문장",
   "basis": "spec",
   "lanes": [{ "id": "stop", "title": "멈추는 곳", "sub": "외부로 나가지 않음" }],
-  "phases": [{ "id": "p1", "title": "시작과 동의" }],
+  "phases": [{ "id": "p1", "title": "시작과 동의", "say": "본인인지와 무엇을 해도 되는지 확인합니다." }],
   "nodes": [
     { "id": "who", "kind": "decision", "lane": "desk", "col": 1, "phase": "p1",
       "title": "지원 대상인 성인 본인?", "sub": "진술에서 단서 확인", "tasks": ["D02"] }
@@ -26,6 +27,10 @@
 | 필드 | 값 |
 |---|---|
 | `basis` | `spec`(명세의 로직), `code`(현재 코드의 로직), `both`(둘을 겹침). 지도 머리말에 그대로 표시됨 |
+| `headline` | 이 시스템이 하는 일 한 문장. 결과 화면의 제목 |
+| `phases[].say` | 그 단계에서 일어나는 일 한 문장. 처음 보는 사람이 읽을 말로 씀 |
+| `phases[].aside` | 선택. 제출 준비처럼 시스템의 흐름이 아닌 단계면 `true`. 큰 흐름에서 빠지고 지도에는 남음 |
+| 맨 위 `areas`, `folders` | 선택. 코드 연결에 붙일 한글 설명. `{"shop": "가게 화면"}`, `{"shop/cart": "장바구니"}`. `folders`에 없으면 그 폴더를 근거로 쓴 작업의 제목을 씀 |
 | `lanes` | 실행 위치나 책임 주체. 왼쪽부터 순서대로. 3–5개 |
 | `phases` | 큰 흐름의 순서. 위에서 아래로. 3–7개 |
 | 노드 `kind` | `start`, `process`, `decision`(판단), `stop`(중단), `end`(정상 종료), `external`(외부 시스템) |
@@ -60,11 +65,11 @@
 - 전체 지도와 연결은 `maps.json`에 적습니다. 경로는 그 파일 기준입니다.
 
 ```json
-{ "out": "map.html", "overview": "logic.json", "inside": { "approve": "in-approve.json" },
+{ "view": "system.html", "out": "map.html", "overview": "logic.json", "inside": { "approve": "in-approve.json" },
   "target": "<대상 폴더>", "docs": "<명세 폴더>", "spec": "spec", "coverage": "coverage.json", "verdicts": "verdicts.json", "ids": ["K01"] }
 ```
 
-`inside`의 이름은 전체 지도의 노드 `id`입니다. `out`과 `overview` 말고는 생략할 수 있습니다.
+`inside`의 이름은 전체 지도의 노드 `id`입니다. `out`과 `overview` 말고는 생략할 수 있습니다. `view`를 생략하면 `system.html`입니다.
 
 ## 무엇을 읽고 채우나
 
@@ -77,5 +82,7 @@
 - 노드는 40개 안팎. 넘으면 한 판단이나 한 행동을 이루는 작업끼리 묶고, 세부는 상세 창에 둡니다. 작업을 빼서 줄이지는 않습니다.
 - 작업 사이의 전달을 전부 선으로 그리지 않습니다. 흐름을 이해하는 데 필요한 것만 그립니다.
 - 판단의 제목은 질문으로 쓰고, 나가는 선마다 답을 라벨로 붙입니다.
+- "아니오"가 가는 곳은 명세의 `otherwise`에 적힌 결과여야 합니다. 시작 칸으로 되돌리는 선은 명세나 코드에 그렇게 적혀 있을 때만 그립니다.
+- `otherwise`가 서로 다른 작업은 한 판단 칸에 묶지 않습니다. 명세의 도식이 한 상자에 묶어 두었어도 나눕니다.
 - 실패, 거절, 무응답, 재시도, 보완처럼 정상이 아닌 길을 반드시 넣습니다.
 - 제목은 한글 14자, 설명은 18자 안팎. 쉬운 말로 씁니다.

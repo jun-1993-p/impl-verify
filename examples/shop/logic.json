@@ -1,20 +1,22 @@
 {
  "title": "작은 가게 로직 지도", "intro": "주문 한 건의 합계, 쿠폰, 재고, 결제 상태를 정하는 길입니다.", "basis": "code",
+ "headline": "금액을 정하고, 재고와 결제를 확인해 주문을 마칩니다",
  "lanes": [{"id":"stop","title":"멈추는 곳"},{"id":"price","title":"합계와 쿠폰","sub":"pricing · coupon"},{"id":"order","title":"재고와 주문","sub":"stock · order"}],
- "phases": [{"id":"a","title":"금액"},{"id":"b","title":"주문"}],
+ "phases": [{"id":"a","title":"금액","say":"수량을 확인하고 할인과 쿠폰을 적용합니다."},{"id":"b","title":"주문","say":"재고가 있으면 결제 상태를 정합니다."}],
  "nodes": [
-  {"id":"in","kind":"start","lane":"price","phase":"a","title":"합계를 구한다","fn":"total()","evidence":["src/pricing/total.py:1"]},
+  {"id":"in","kind":"start","lane":"price","phase":"a","title":"합계를 구한다","tasks":["T01"],"fn":"total()","evidence":["src/pricing/total.py:1"]},
   {"id":"cnt","kind":"decision","lane":"price","phase":"a","title":"수량이 1개 이상?","evidence":["src/pricing/total.py:2"]},
   {"id":"err","kind":"stop","lane":"stop","phase":"a","title":"수량 오류","evidence":["src/pricing/total.py:3"]},
   {"id":"big","kind":"decision","lane":"price","phase":"a","title":"10,000원 이상?","evidence":["src/pricing/total.py:5"]},
   {"id":"off","kind":"process","lane":"price","phase":"a","col":0,"title":"10% 할인한다","evidence":["src/pricing/total.py:5"]},
-  {"id":"cou","kind":"decision","lane":"price","phase":"a","title":"쿠폰을 쓸 수 있나?","sub":"만료는 보지 않음(결함)","fn":"apply()","evidence":["src/coupon/apply.py:1-2"]},
+  {"id":"cou","kind":"decision","lane":"price","phase":"a","title":"쿠폰을 쓸 수 있나?","tasks":["T02"],"sub":"만료는 보지 않음(결함)","fn":"apply()","evidence":["src/coupon/apply.py:1-2"]},
   {"id":"nocou","kind":"stop","lane":"stop","phase":"a","title":"쿠폰 적용 안 함","evidence":["src/coupon/apply.py:2"]},
-  {"id":"stk","kind":"decision","lane":"order","phase":"b","title":"재고가 충분한가?","fn":"hold()","evidence":["src/stock/hold.py:1-2"]},
+  {"id":"stk","kind":"decision","lane":"order","phase":"b","title":"재고가 충분한가?","tasks":["T03"],"fn":"hold()","evidence":["src/stock/hold.py:1-2"]},
   {"id":"out","kind":"stop","lane":"stop","phase":"b","title":"재고 부족","evidence":["src/stock/hold.py:2"]},
-  {"id":"pay","kind":"decision","lane":"order","phase":"b","title":"결제했나?","fn":"next_state()","evidence":["src/order/state.py:1-2"]},
+  {"id":"pay","kind":"decision","lane":"order","phase":"b","title":"결제했나?","tasks":["T04"],"fn":"next_state()","evidence":["src/order/state.py:1-2"]},
   {"id":"paid","kind":"end","lane":"order","phase":"b","title":"PAID","sub":"결제 완료","evidence":["src/order/state.py:2"]},
-  {"id":"wait","kind":"end","lane":"price","phase":"b","title":"WAIT","sub":"결제 대기","evidence":["src/order/state.py:2"]}],
+  {"id":"wait","kind":"end","lane":"price","phase":"b","title":"WAIT","sub":"결제 대기","evidence":["src/order/state.py:2"]},
+  {"id":"refund","kind":"stop","lane":"stop","phase":"b","title":"환불","sub":"명세에만 있음","tasks":["T05"]}],
  "edges": [
   {"from":"in","to":"cnt","kind":"main","evidence":["src/pricing/total.py:2"]},
   {"from":"cnt","to":"err","kind":"no","label":"아니오","evidence":["src/pricing/total.py:3"]},
@@ -27,5 +29,6 @@
   {"from":"stk","to":"out","kind":"no","label":"아니오","evidence":["src/stock/hold.py:2"]},
   {"from":"stk","to":"pay","kind":"yes","label":"예","inferred":true,"evidence":[]},
   {"from":"pay","to":"paid","kind":"yes","label":"예","evidence":["src/order/state.py:2"]},
-  {"from":"pay","to":"wait","kind":"no","label":"아니오","evidence":["src/order/state.py:2"]}]
+  {"from":"pay","to":"wait","kind":"no","label":"아니오","evidence":["src/order/state.py:2"]},
+  {"from":"paid","to":"refund","kind":"side","inferred":true,"evidence":[]}]
 }

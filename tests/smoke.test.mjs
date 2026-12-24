@@ -78,3 +78,19 @@ test("명세 입력을 그대로 넣어 모두 같을 때만 일치 초안이 �
   assert.deepEqual(JSON.parse(run("draft-verdicts.mjs", w).stdout).map((v) => v.verdict), ["일치", "확인 불가", "확인 불가", "확인 불가"]);
   put("links.json", { A1: "../ad.mjs#default" }); assert.equal(run("run-spec.mjs", t, w, "--links", path.join(w, "links.json")).status, 1);
 });
+
+test("결과 화면에 흐름, 판정, 코드, 코드 연결이 모두 들어간다", () => {
+  const w = at("view"), put = (f, s) => { mkdirSync(path.dirname(path.join(w, f)), { recursive: true }); writeFileSync(path.join(w, f), typeof s === "string" ? s : JSON.stringify(s)); };
+  put("repo/src/app/main.ts", 'import { a } from "../core/a.js";\nimport type { T } from "../types/t.js";\n// import "../dead/d.js"\nexport const s = "</script><b>";\nimport {\n  u } from "@/util/u";\n');
+  put("repo/src/core/a.ts", 'export const a = 1;\n'); put("repo/src/types/t.ts", "export type T = 1;\n"); put("repo/src/util/u.ts", "export const u = 1;\n"); put("repo/src/dead/d.ts", "export {};\n"); put("repo/src/app/main.test.ts", 'import "../dead/d.js";\n');
+  put("repo/tsconfig.json", '{ // 주석\n "compilerOptions": { "baseUrl": ".", "paths": { "@/*": ["src/*"], } } }');
+  put("repo/src/pya/__init__.py", ""); put("repo/src/pya/x.py", "from pyb.y import f\nfrom . import z\nfrom ..pyc import q\n"); put("repo/src/pya/z.py", ""); put("repo/src/pyb/y.py", "def f(): pass\n"); put("repo/src/pyc/q.py", "");
+  const L = JSON.parse(readFileSync(path.join(shop, "logic.json"), "utf8")); for (const x of [...L.nodes, ...L.edges]) { delete x.fn; if (x.evidence?.length) x.evidence = ["src/app/main.ts:4"]; } L.nodes[0].tasks = ["T1"]; L.nodes[0].title = "합계 <img src=x>";
+  put("logic.json", L); put("v.json", [{ id: "T1", verdict: "차이", evidence: ["src/app/main.ts:4"], note: "n", diff: { spec: "명세값", code: "코드값" } }]);
+  put("maps.json", { out: "map.html", overview: "logic.json", target: "repo", verdicts: "v.json" });
+  const r = run("make-maps.mjs", path.join(w, "maps.json"), "--no-check-browser"); assert.equal(r.status, 0, r.stdout + r.stderr);
+  const s = readFileSync(path.join(w, "system.html"), "utf8"), get = (id) => JSON.parse(new RegExp(`<script id="${id}" type="application/json">([\\s\\S]*?)</script>`).exec(s)[1]), D = get("data"), V = get("view");
+  assert.deepEqual(Object.fromEntries(D.folders.filter((f) => f.uses.length).map((f) => [f.id, f.uses.toSorted()])), { app: ["core", "util"], pya: ["pyb", "pyc"] });
+  assert.ok(V.code["src/app/main.ts:4"].lines.some((l) => l.includes("</script>"))); assert.equal(s.match(/<\/script>/g).length, 3); assert.doesNotMatch(s, /__(TEXT|DATA|VIEW|TITLE)__|<img src=x/);
+  for (const x of ["명세값", "코드값", "<code>app</code>", ...L.phases.map((p) => p.say)]) assert.ok(s.slice(0, s.indexOf('<script id="data"')).includes(x), x);
+});

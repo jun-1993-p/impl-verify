@@ -1,0 +1,1 @@
+{ "view": "system.html", "out": "map.html", "overview": "logic.json", "target": "../examples/shop", "spec": "spec", "coverage": "coverage.json", "verdicts": "verdicts.json" }

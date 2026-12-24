@@ -1,16 +1,18 @@
 # impl-verify
 
-명세 문서와 실제 코드를 작업 단위로 대조해 **일치·차이·미구현·확인 불가**를 판정하는 에이전트 스킬(`SKILL.md`)입니다. 시스템이 어떻게 움직이는지 보여 주는 **로직 지도**(HTML)도 만듭니다.
+명세 문서와 실제 코드를 작업 단위로 대조해 **일치·차이·미구현·확인 불가**를 판정하는 에이전트 스킬(`SKILL.md`)입니다. 시스템 전체를 한눈에 보는 **결과 화면**(HTML 파일 하나)도 만듭니다.
 
 반복되는 일(명세 추출, 시험 실행, 근거 확인, 지도 배치)은 스크립트가 하고, 명세 해석과 최종 판정은 에이전트가 합니다. 모든 판정에는 `파일:줄` 근거가 붙고, 근거가 없으면 "일치"를 쓸 수 없습니다.
 
-![예제 가게의 로직 지도](docs/preview.png)
+![예제 가게의 결과 화면](docs/preview.png)
 
 ## 할 수 있는 일
 
 - **명세 대조:** 명세의 시나리오가 실제로 통과한 시험과 맞는지 세고 판정합니다.
 - **로직 지도:** 판단, 분기, 되돌아가는 길을 한 장으로 그립니다. 상자를 누르면 규칙이 보이고, 함수·조건 단위의 안쪽 지도로 들어갈 수도 있습니다.
-- **게시용 보고서:** 지도를 이미지 파일 없이 마크다운 글로 넣습니다. GitHub와 velog가 그림으로 바꿔 보여 줍니다.
+- **코드 연결:** 폴더끼리 어떤 코드를 가져다 쓰는지 화살표로 보여 줍니다(JS/TS, 파이썬).
+- **AI가 읽을 글:** 화면과 같은 내용을 글과 JSON으로 HTML 안에 넣습니다.
+- **게시용 보고서(요청할 때):** 지도를 이미지 파일 없이 마크다운 글로 넣습니다. GitHub와 velog가 그림으로 바꿔 보여 줍니다.
 - **입력 직접 비교:** 명세에 적힌 시험 입력을 실제 함수에 넣어 기대값과 비교합니다(JS/TS).
 - **근거 검사:** 없는 파일, 틀린 줄 번호, 끊긴 길, 가짜 객체로만 통과한 시험을 찾습니다.
 - **기대값 시험:** 분석기의 출력을 사람이 정한 정답과 비교합니다(선택).
@@ -92,11 +94,12 @@ Claude Code에서 말로 요청합니다.
 
 | 파일 | 내용 |
 |---|---|
+| `system.html` | 한눈에 보는 화면. 큰 흐름, 로직 지도, 코드 연결, 명세와의 차이, 실제 코드 |
 | `report.md` | 판정 요약, 작업별 근거, 차이와 한계 |
-| `report-github.md` | GitHub 저장소와 위키에 올릴 보고서. 지도는 Mermaid |
-| `report-velog.md` | velog에 올릴 보고서. 지도는 KaTeX |
-| `report-text.md` | 그 밖의 곳에 올릴 보고서. 지도는 글자 순서도 |
-| `map.html` | 로직 지도. 파일 하나로 열립니다 |
+| `report-github.md` (요청할 때) | GitHub 저장소와 위키에 올릴 보고서. 지도는 Mermaid |
+| `report-velog.md` (요청할 때) | velog에 올릴 보고서. 지도는 KaTeX |
+| `report-text.md` (요청할 때) | 그 밖의 곳에 올릴 보고서. 지도는 글자 순서도 |
+| `map.html` | 로직 지도만 있는 파일 |
 | `verdicts.json`, `coverage.json`, `tests.json` | 판정, 시나리오 대응, 시험 결과 |
 
 ### 판정의 뜻
@@ -129,6 +132,7 @@ Claude Code에서 말로 요청합니다.
 | 명세 추출, 근거 검사, 로직 지도 | 언어와 무관 |
 | 시험 실행, 시나리오 대응 | JUnit XML을 내는 도구와 Node의 `node:test`. pytest와 `node:test`는 실제로 실행해 확인했고 Go, Vitest, Maven은 결과 형식 표본으로만 확인했습니다 |
 | 명세 입력 직접 비교 | JS/TS. TS는 Node.js 22.18 이상에서 됩니다 |
+| 코드 연결 | JS/TS와 파이썬의 import. 실행 중에 정해지는 연결이나 패키지 이름으로 부르는 내부 코드는 나오지 않습니다 |
 | 함수·조건 자동 뽑기 | JS/TS. 다른 언어는 에이전트가 코드를 직접 읽습니다 |
 | 가짜 객체 검사 | 이름과 문구로 찾습니다. 언어별 모킹 문법을 모두 알지는 못합니다 |
 
@@ -143,7 +147,8 @@ node scripts/run-tests.mjs examples/shop --cmd "python -B -m pytest -p no:cachep
 node scripts/map-scenarios.mjs examples/shop work/spec --tests work/tests.json --out work/coverage.json
 node scripts/draft-verdicts.mjs work > work/verdicts.json
 node scripts/check-verdicts.mjs examples/shop work/verdicts.json
-node scripts/build-map.mjs examples/shop/logic.json --out work/map.html --target examples/shop
+cp examples/shop/logic.json examples/shop/maps.json work/
+node scripts/make-maps.mjs work/maps.json   # work/system.html
 ```
 
 시험 8건 중 1건 실패, 1건 건너뜀이 정상입니다. 두 번째 명령은 실패한 시험이 있으므로 종료 코드 1로 끝납니다.
@@ -160,6 +165,7 @@ pytest 없이 스크립트만 확인하려면 `node --test tests/smoke.test.mjs`
 
 ## 알아둘 점
 
+- `system.html`에는 대상 코드의 일부와 저장소 주소가 들어갑니다. 비공개 저장소의 결과를 공유할 때 주의하세요.
 - 시험을 실행하면 **대상 저장소의 코드가 내 컴퓨터에서 실행됩니다.** 믿을 수 있는 저장소에만 쓰세요.
 - velog용 지도는 공개된 velog 소스의 변환 과정으로 확인했습니다. 올리기 전에 미리보기를 확인하세요. 휴대폰에서는 폭이 넘칠 수 있습니다.
 - 스킬은 대상 코드를 고치거나 원격에 올리지 않도록 지시합니다. 다만 대상의 시험이나 빌드 명령이 만드는 파일은 막지 못합니다.
