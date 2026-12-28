@@ -7,7 +7,7 @@ import os from "node:os";
 import path from "node:path";
 import { describe, test } from "node:test";
 import { fileURLToPath } from "node:url";
-import { cypher } from "../scripts/cypher.mjs";
+import { cypher, isQuery } from "../scripts/cypher.mjs";
 import { docs, meanRows, mix, near, tokens, unpack, words, world } from "../scripts/find.mjs";
 
 // a → b → c → a(돌아옴), a → d, 혼자 e. b와 d는 묶음 G
@@ -36,6 +36,34 @@ const q = (s) => cypher(G, s),
   rows = (s) => q(s).rows.map((x) => Object.values(x)),
   one = (s) => rows(s).map((x) => x[0]),
   sorted = (s) => one(s).sort();
+
+describe("입력칸 하나로 말과 Cypher 가르기", () => {
+  test("Cypher로 봄", () => {
+    for (const q of [
+      "MATCH (n) RETURN n",
+      "match (a:Function)-[:CALLS]->(b)\nRETURN b",
+      "  // 설명\nOPTIONAL MATCH (n) RETURN n",
+      "MATCH p = shortestPath((a)-[*]->(b)) RETURN p",
+      "MATCH 길 = (a)-->(b) RETURN 길",
+      "UNWIND [1,2] AS x RETURN x",
+      "WITH 1 AS x RETURN x",
+      "CREATE (n)",
+    ])
+      assert.ok(isQuery(q), q);
+  });
+  test("말로 봄", () => {
+    for (const q of [
+      "동의를 거둬들이는 곳",
+      "match user name",
+      "return value of login",
+      "create account",
+      "with token",
+      "MATCH",
+      "",
+    ])
+      assert.ok(!isQuery(q), q);
+  });
+});
 
 describe("Cypher", () => {
   test("방향, 이름표, 속성, 관계 종류", () => {
