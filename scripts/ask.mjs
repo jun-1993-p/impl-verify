@@ -9,7 +9,7 @@ import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
 import { createServer } from "node:http";
 import os from "node:os";
 import path from "node:path";
-import { cypher, kindOf } from "./cypher.mjs";
+import { cypher, kindOf } from "./cypher.mts";
 import { docs, meanRows, mix, near, SCHEMA, unpack, words, world } from "./find.mjs";
 
 const [mode, ...rest] = process.argv.slice(2),

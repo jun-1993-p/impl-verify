@@ -1,9 +1,10 @@
 #!/usr/bin/env node
 // 기본 결과 화면(system.html)과 위키(wiki/)를 만듭니다: 큰 흐름 + 로직 지도 + 코드 탐색 + 확인할 곳 + 위키 + 명세 차이와 실제 코드 + AI가 읽을 글과 JSON.
 // 사용법: node build-view.mjs <작업 폴더>/maps.json   (보통은 make-maps.mjs가 부릅니다. map.html이 먼저 있어야 합니다)
-// 출력 이름은 maps.json의 "view"(기본 system.html). 코드 탐색은 target이 있을 때 나옵니다. graph(graph.mjs 결과)가 있으면 함수까지 펼치고, 없으면 폴더 사이만 flow(호출 색인)나 import(JS/TS, 파이썬)로 잇습니다.
+// 출력 이름은 maps.json의 "view"(기본 system.html). 코드 탐색은 target이 있을 때 나옵니다. graph(graph.mts 결과)가 있으면 함수까지 펼치고, 없으면 폴더 사이만 flow(호출 색인)나 import(JS/TS, 파이썬)로 잇습니다.
 import { spawnSync } from "node:child_process";
 import { existsSync, mkdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { stripTypeScriptTypes } from "node:module";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { codeLinks } from "./code-links.mjs";
@@ -414,14 +415,18 @@ if (m.meaning)
   } catch (e) {
     mean = `뜻으로 찾기: 빠짐 (${e.message.split("\n")[0]}). 글자로 찾기만 됨\n`;
   }
-const part = (f, names) =>
-  `(()=>{${readFileSync(path.join(here, f), "utf8").replace(/^export /gm, "")}\nreturn{${names}}})()`;
+// .mts는 브라우저가 읽을 수 있게 타입을 지워서 심음
+const source = (f) => {
+  const s = readFileSync(path.join(here, f), "utf8");
+  return f.endsWith(".mts") ? stripTypeScriptTypes(s) : s;
+};
+const part = (f, names) => `(()=>{${source(f).replace(/^export /gm, "")}\nreturn{${names}}})()`;
 const fill = {
   TITLE: h(L.title),
   TEXT: text,
   DATA: rows,
   VIEW: J(VIEW),
-  ASK: `const CY=${part("cypher.mjs", "cypher,kindOf,isQuery")},FD=${part("find.mjs", "docs,words,near,mix,meanRows,unpack,world,SCHEMA")};`,
+  ASK: `const CY=${part("cypher.mts", "cypher,kindOf,isQuery")},FD=${part("find.mjs", "docs,words,near,mix,meanRows,unpack,world,SCHEMA")};`,
   EXPLORER: ["relief.js", "explorer.js"].map((f) => readFileSync(path.join(here, f), "utf8")).join("\n"),
 };
 writeFileSync(

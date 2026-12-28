@@ -3,29 +3,136 @@
 // G = { nodes: [{ id, labels: [], props: {} }], rels: [{ type, a: 노드, b: 노드, props: {} }] }
 // 되는 것: MATCH, OPTIONAL MATCH, WHERE, WITH, UNWIND, RETURN, DISTINCT, ORDER BY, SKIP, LIMIT, 길이가 변하는 길(*1..3), 이름 붙인 길, shortestPath, 집계, CASE, 목록 내포, any/all/none/single
 // 안 되는 것은 조용히 넘기지 않고 오류로 알립니다: 쓰기(CREATE 등), UNION, CALL, $매개변수, EXISTS {}
+
+/** 질의가 다루는 값. 그래프의 속성이 무엇이든 될 수 있어 정하지 않음 */
+type Val = any;
+type Row = Record<string, Val>;
+interface GNode {
+  id: Val;
+  labels: string[];
+  props: Record<string, Val>;
+}
+interface GRel {
+  type: string;
+  a: GNode;
+  b: GNode;
+  props: Record<string, Val>;
+}
+interface GPath {
+  path: Val[];
+}
+export interface Graph {
+  nodes: GNode[];
+  rels: GRel[];
+  look?: Look;
+}
+/** 그래프마다 한 번만 만드는 찾아보기 */
+interface Look {
+  out: Map<GNode, GRel[]>;
+  into: Map<GNode, GRel[]>;
+  by: Map<string, GNode[]>;
+  names: Map<Val, GNode[]>;
+  props: Set<string>;
+  types: Set<string>;
+}
+interface Token {
+  k: "str" | "num" | "id" | "op";
+  v: Val;
+  at: number;
+  /** 따옴표로 감싼 이름 */
+  q?: boolean;
+  /** 대문자로 바꾼 이름. 예약어 견줌에 씀 */
+  u?: string;
+  int?: boolean;
+}
+
+type Prop = [name: string, e: Expr];
+interface NodePat {
+  v: string;
+  named: boolean;
+  /** 바깥은 "그리고", 안쪽은 "또는" */
+  labels: string[][];
+  props: Prop[];
+  at?: number;
+}
+interface RelPat {
+  v: string;
+  named: boolean;
+  types: string[];
+  len: [min: number, max: number] | null;
+  props: Prop[];
+  /** 1 오른쪽, -1 왼쪽, 0 어느 쪽이든 */
+  dir: number;
+}
+interface Chain {
+  nodes: NodePat[];
+  rels: RelPat[];
+  path?: string | null;
+  short?: boolean;
+}
+type Expr =
+  | { t: "lit"; v: Val }
+  | { t: "var"; v: string; at?: number }
+  | { t: "prop"; a: Expr; k: string }
+  | { t: "list"; l: Expr[] }
+  | { t: "map"; p: Prop[] }
+  | { t: "or" | "and" | "xor"; a: Expr; b: Expr }
+  | { t: "not" | "null" | "neg"; a: Expr }
+  | { t: "cmp" | "math"; o: string; a: Expr; b: Expr }
+  | { t: "in"; a: Expr; b: Expr }
+  | { t: "txt"; o: "startsWith" | "endsWith" | "includes"; a: Expr; b: Expr }
+  | { t: "at"; a: Expr; i: Expr }
+  | { t: "slice"; a: Expr; from: Expr | null; to: Expr | null }
+  | { t: "label"; a: Expr; l: string[][] }
+  | { t: "fn"; f: string; args: Expr[] }
+  | { t: "agg"; f: string; star?: boolean; distinct?: boolean; args: Expr[] }
+  | { t: "case"; on: Expr | null; w: [when: Expr, then: Expr][]; no: Expr | null }
+  | { t: "comp"; v: string; l: Expr; w: Expr | null; m: Expr | null }
+  | { t: "quant"; f: string; v: string; l: Expr; w: Expr }
+  | { t: "pat"; c: Chain };
+interface Projection {
+  distinct: boolean;
+  star: boolean;
+  items: { e: Expr; as: string; said?: boolean }[];
+  order: { e: Expr; desc: boolean }[];
+  skip: Expr | null;
+  limit: Expr | null;
+}
+type Step =
+  | { t: "match"; optional: boolean; l: Chain[]; where: Expr | null }
+  | { t: "unwind"; e: Expr; v: string }
+  | ({ t: "with"; where: Expr | null } & Projection)
+  | ({ t: "return"; where?: undefined } & Projection);
+/** RETURN이나 WITH가 만드는 한 줄. src 만들기 전의 줄, g 함께 묶인 줄들 */
+interface Made {
+  r: Row;
+  src: Row;
+  g?: Row[];
+}
+
 const AGG = new Set(["count", "collect", "sum", "avg", "min", "max"]),
   WRITE = new Set(["CREATE", "MERGE", "DELETE", "DETACH", "SET", "REMOVE", "DROP", "LOAD", "FOREACH"]),
   NOTYET = new Set(["UNION", "CALL", "USE", "SHOW", "EXPLAIN", "PROFILE"]);
-const isNode = (v) => !!v && Array.isArray(v.labels),
-  isRel = (v) => !!v && typeof v === "object" && "type" in v && "a" in v && "b" in v,
-  isPath = (v) => !!v?.path;
+const isNode = (v: Val): v is GNode => !!v && Array.isArray(v.labels),
+  isRel = (v: Val): v is GRel => !!v && typeof v === "object" && "type" in v && "a" in v && "b" in v,
+  isPath = (v: Val): v is GPath => !!v?.path;
 
 // 입력칸 하나로 받으려고 Cypher와 평소 말을 가름. "match user name" 같은 영어 문장은 말로 봄
-export const isQuery = (text) =>
+export const isQuery = (text: string) =>
   /^(?:(?:optional\s+)?match\s*(?:[\p{L}_][\p{L}\p{N}_]*\s*=\s*)?(?:\w+\s*)?\(|unwind\s[\s\S]+\sas\s|with\s[\s\S]+\s(?:match|return)\s|(?:create|merge)\s*\(|call\s*(?:\{|[\w.]+\s*\())/iu.test(
     text.replace(/^(?:\s+|\/\/[^\n]*(?:\n|$)|\/\*[\s\S]*?\*\/)+/, ""),
   );
 
 // ── 읽기
-function parse(text) {
+function parse(text: string): Step[] {
   const re =
       /\s+|\/\/[^\n]*|\/\*[\s\S]*?\*\/|('(?:\\[\s\S]|[^'\\])*'|"(?:\\[\s\S]|[^"\\])*")|(`[^`]+`)|(\d+(?:\.\d+)?(?:[eE][+-]?\d+)?)|([\p{L}_][\p{L}\p{N}_]*)|(<=|>=|<>|=~|\.\.|[-+*/%^=<>()[\]{},.:|;$])/uy,
-    T = [];
-  const fail = (m, at = T[i]?.at ?? text.length) => {
+    T: Token[] = [];
+  const fail: (m: string, at?: number) => never = (m, at = T[i]?.at ?? text.length) => {
     const b = text.slice(0, at),
       l = b.split("\n");
     throw Error(
-      `${m} (${l.length}번째 줄 ${l.at(-1).length + 1}번째 글자${at < text.length ? `, "${text.slice(at, at + 12).split("\n")[0]}" 근처` : ", 끝"})`,
+      `${m} (${l.length}번째 줄 ${l.at(-1)!.length + 1}번째 글자${at < text.length ? `, "${text.slice(at, at + 12).split("\n")[0]}" 근처` : ", 끝"})`,
     );
   };
   let i = 0;
@@ -41,10 +148,10 @@ function parse(text) {
         k: "str",
         v: m[1]
           .slice(1, -1)
-          .replace(/\\(u[0-9a-fA-F]{4}|[\s\S])/g, (_, c) =>
+          .replace(/\\(u[0-9a-fA-F]{4}|[\s\S])/g, (_, c: string) =>
             c.length > 1
               ? String.fromCharCode(parseInt(c.slice(1), 16))
-              : ({ n: "\n", t: "\t", r: "\r", b: "\b", f: "\f" }[c] ?? c),
+              : (({ n: "\n", t: "\t", r: "\r", b: "\b", f: "\f" } as Record<string, string>)[c] ?? c),
           ),
         at,
       });
@@ -54,17 +161,17 @@ function parse(text) {
     else if (m[5]) T.push({ k: "op", v: m[5], at });
   }
   let anon = 0;
-  const is = (v, n = 0) => T[i + n]?.k === "op" && T[i + n].v === v,
-    kw = (w, n = 0) => T[i + n]?.u === w,
-    eat = (v) => is(v) && !!++i,
-    eatK = (...w) => w.every((x, n) => kw(x, n)) && !!(i += w.length),
-    need = (v) => eat(v) || fail(`"${v}"가 있어야 함`),
-    needK = (w) => eatK(w) || fail(`${w}가 있어야 함`),
-    name = () => (T[i]?.k === "id" ? T[i++].v : fail("이름이 있어야 함"));
+  const is = (v: string, n = 0) => T[i + n]?.k === "op" && T[i + n].v === v,
+    kw = (w: string, n = 0) => T[i + n]?.u === w,
+    eat = (v: string) => is(v) && !!++i,
+    eatK = (...w: string[]) => w.every((x, n) => kw(x, n)) && !!(i += w.length),
+    need = (v: string) => eat(v) || fail(`"${v}"가 있어야 함`),
+    needK = (w: string) => eatK(w) || fail(`${w}가 있어야 함`),
+    name = (): string => (T[i]?.k === "id" ? T[i++].v : fail("이름이 있어야 함"));
 
   // 노드와 관계의 모양
-  const props = () => {
-    const o = [];
+  const props = (): Prop[] => {
+    const o: Prop[] = [];
     if (!eat("{")) return o;
     if (!eat("}")) {
       do {
@@ -76,11 +183,11 @@ function parse(text) {
     }
     return o;
   };
-  const node = () => {
+  const node = (): NodePat => {
     need("(");
     const at = T[i]?.at,
       v = T[i]?.k === "id" ? name() : null,
-      labels = [];
+      labels: string[][] = [];
     while (eat(":")) {
       const any = [name()];
       while (eat("|")) {
@@ -94,13 +201,13 @@ function parse(text) {
     need(")");
     return { v: v ?? `\0${anon++}`, named: v !== null, labels, props: p, at };
   };
-  const rel = () => {
+  const rel = (): RelPat => {
     const left = eat("<");
     need("-");
-    let v = null,
-      types = [],
-      len = null,
-      p = [];
+    let v: string | null = null,
+      types: string[] = [],
+      len: RelPat["len"] = null,
+      p: Prop[] = [];
     if (eat("[")) {
       if (T[i]?.k === "id") v = name();
       if (eat(":"))
@@ -110,7 +217,7 @@ function parse(text) {
         } while (eat("|"));
       if (eat("*")) {
         len = [1, Infinity];
-        const n = () => (T[i]?.int ? T[i++].v : null),
+        const n = (): number | null => (T[i]?.int ? T[i++].v : null),
           a = n();
         if (eat("..")) {
           const b = n();
@@ -125,17 +232,17 @@ function parse(text) {
     const right = eat(">");
     return { v: v ?? `\0${anon++}`, named: v !== null, types, len, props: p, dir: left === right ? 0 : right ? 1 : -1 };
   };
-  const chain = () => {
+  const chain = (): Chain => {
     const nodes = [node()],
-      rels = [];
+      rels: RelPat[] = [];
     while (is("-") || (is("<") && is("-", 1))) {
       rels.push(rel());
       nodes.push(node());
     }
     return { nodes, rels };
   };
-  const pattern = () => {
-    let path = null;
+  const pattern = (): Chain => {
+    let path: string | null = null;
     if (T[i]?.k === "id" && is("=", 1)) {
       path = name();
       i++;
@@ -152,26 +259,26 @@ function parse(text) {
   };
 
   // 식. 낮은 순위부터
-  const expr = () => {
+  const expr = (): Expr => {
     let a = xor();
     while (eatK("OR")) a = { t: "or", a, b: xor() };
     return a;
   };
-  const xor = () => {
+  const xor = (): Expr => {
     let a = and();
     while (eatK("XOR")) a = { t: "xor", a, b: and() };
     return a;
   };
-  const and = () => {
+  const and = (): Expr => {
     let a = not();
     while (eatK("AND")) a = { t: "and", a, b: not() };
     return a;
   };
-  const not = () => (eatK("NOT") ? { t: "not", a: not() } : cmp());
-  const cmp = () => {
+  const not = (): Expr => (eatK("NOT") ? { t: "not", a: not() } : cmp());
+  const cmp = (): Expr => {
     let a = add(),
-      all = null;
-    const put = (x) => {
+      all: Expr | null = null;
+    const put = (x: Expr) => {
       all = all ? { t: "and", a: all, b: x } : x;
     };
     for (;;) {
@@ -190,19 +297,19 @@ function parse(text) {
       else return all ?? a;
     }
   };
-  const bin = (ops, next) => () => {
+  const bin = (ops: string[], next: () => Expr) => (): Expr => {
     let a = next();
-    for (let o; (o = ops.find((x) => is(x)));) {
+    for (let o: string | undefined; (o = ops.find((x) => is(x)));) {
       i++;
       a = { t: "math", o, a, b: next() };
     }
     return a;
   };
-  const sign = () => (eat("-") ? { t: "neg", a: sign() } : eat("+") ? sign() : post()),
+  const sign = (): Expr => (eat("-") ? { t: "neg", a: sign() } : eat("+") ? sign() : post()),
     pow = bin(["^"], sign),
     mul = bin(["*", "/", "%"], pow),
     add = bin(["+", "-"], mul);
-  const post = () => {
+  const post = (): Expr => {
     let a = atom();
     for (;;) {
       if (is(".") && T[i + 1]?.k === "id") {
@@ -214,17 +321,17 @@ function parse(text) {
         if (eat("..")) {
           const to = is("]") ? null : expr();
           a = { t: "slice", a, from, to };
-        } else a = { t: "at", a, i: from };
+        } else a = { t: "at", a, i: from! };
         need("]");
       } else if (is(":") && T[i + 1]?.k === "id") {
-        const l = [];
+        const l: string[][] = [];
         while (eat(":")) l.push([name()]);
         a = { t: "label", a, l };
       } else return a;
     }
   };
   // 괄호가 관계의 모양인지 식의 괄호인지는 읽어 봐야 앎
-  const tryPattern = () => {
+  const tryPattern = (): Expr | null => {
     const keep = i,
       a0 = anon;
     try {
@@ -235,7 +342,7 @@ function parse(text) {
     anon = a0;
     return null;
   };
-  const atom = () => {
+  const atom = (): Expr => {
     const x = T[i];
     if (!x) fail("식이 있어야 함");
     if (x.k === "str" || x.k === "num") {
@@ -262,7 +369,7 @@ function parse(text) {
         need("]");
         return { t: "comp", v, l, w, m };
       }
-      const l = [];
+      const l: Expr[] = [];
       if (!eat("]")) {
         do l.push(expr());
         while (eat(","));
@@ -272,13 +379,13 @@ function parse(text) {
     }
     if (x.k !== "id") fail("식이 있어야 함");
     if (!x.q) {
-      if (["TRUE", "FALSE", "NULL"].includes(x.u)) {
+      if (["TRUE", "FALSE", "NULL"].includes(x.u!)) {
         i++;
-        return { t: "lit", v: { TRUE: true, FALSE: false, NULL: null }[x.u] };
+        return { t: "lit", v: ({ TRUE: true, FALSE: false, NULL: null } as Record<string, Val>)[x.u!] };
       }
       if (eatK("CASE")) {
         const on = kw("WHEN") ? null : expr(),
-          w = [];
+          w: [Expr, Expr][] = [];
         while (eatK("WHEN")) {
           const c = expr();
           needK("THEN");
@@ -303,7 +410,7 @@ function parse(text) {
           return { t: "quant", f, v, l, w };
         }
         const distinct = !!eatK("DISTINCT"),
-          args = [];
+          args: Expr[] = [];
         if (f === "count" && eat("*")) {
           need(")");
           return { t: "agg", f, star: true, args };
@@ -324,9 +431,9 @@ function parse(text) {
     return { t: "var", v: name(), at: x.at };
   };
 
-  const proj = () => {
+  const proj = (): Projection => {
     const distinct = !!eatK("DISTINCT"),
-      items = [];
+      items: Projection["items"] = [];
     let star = false;
     if (eat("*")) star = true;
     if (!star || eat(","))
@@ -340,8 +447,8 @@ function parse(text) {
           said: e.t === "var" || T[i - 2]?.u === "AS",
         });
       } while (eat(","));
-    const order = [],
-      num = (w) => {
+    const order: Projection["order"] = [],
+      num = (w: string) => {
         const e = expr();
         if (free(e).size) fail(`${w} 뒤에는 수가 있어야 함`);
         return e;
@@ -350,13 +457,13 @@ function parse(text) {
       do {
         const e = expr();
         order.push({ e, desc: !!(eatK("DESC") || eatK("DESCENDING")) });
-        if (!order.at(-1).desc) eatK("ASC") || eatK("ASCENDING");
+        if (!order.at(-1)!.desc) eatK("ASC") || eatK("ASCENDING");
       } while (eat(","));
     const skip = eatK("SKIP") ? num("SKIP") : null,
       limit = eatK("LIMIT") ? num("LIMIT") : null;
     return { distinct, star, items, order, skip, limit };
   };
-  const steps = [];
+  const steps: Step[] = [];
   let done = false;
   while (i < T.length) {
     if (eat(";")) {
@@ -364,8 +471,8 @@ function parse(text) {
       break;
     }
     const u = T[i].u;
-    if (WRITE.has(u)) fail(`${u}: 읽기만 됨. 그래프를 바꿀 수 없음`);
-    if (NOTYET.has(u)) fail(`${u}: 되지 않는 문법`);
+    if (WRITE.has(u!)) fail(`${u}: 읽기만 됨. 그래프를 바꿀 수 없음`);
+    if (NOTYET.has(u!)) fail(`${u}: 되지 않는 문법`);
     if (done) fail("RETURN 뒤에는 아무것도 올 수 없음");
     if (kw("MATCH") || kw("OPTIONAL")) {
       const optional = !!eatK("OPTIONAL");
@@ -391,12 +498,12 @@ function parse(text) {
   return steps;
 }
 // 식에 나온 변수 이름
-function free(e, s = new Set()) {
+function free(e: Expr | null | undefined, s = new Set<string>()): Set<string> {
   if (!e || typeof e !== "object") return s;
   if (e.t === "var") s.add(e.v);
   else if (e.t === "comp" || e.t === "quant") {
     free(e.l, s);
-    const q = new Set([...free(e.w), ...free(e.m)]);
+    const q = new Set([...free(e.w), ...free((e as { m?: Expr | null }).m)]);
     q.delete(e.v);
     for (const v of q) s.add(v);
   } else if (e.t === "pat") {
@@ -409,17 +516,17 @@ function free(e, s = new Set()) {
       if (v && typeof v === "object") Array.isArray(v) ? v.flat().forEach((x) => free(x, s)) : free(v, s);
   return s;
 }
-const hasAgg = (e) =>
+const hasAgg = (e: Expr | null | undefined): boolean =>
   !!e &&
   typeof e === "object" &&
   (e.t === "agg" || Object.values(e).some((v) => (Array.isArray(v) ? v.flat().some(hasAgg) : hasAgg(v))));
 
 // ── 값
-const eq = (a, b) => {
+const eq = (a: Val, b: Val): boolean | null => {
   if (a == null || b == null) return null;
   if (Array.isArray(a) && Array.isArray(b)) {
     if (a.length !== b.length) return false;
-    let r = true;
+    let r: boolean | null = true;
     for (let i = 0; i < a.length; i++) {
       const x = eq(a[i], b[i]);
       if (x === false) return false;
@@ -429,7 +536,7 @@ const eq = (a, b) => {
   }
   return isPath(a) || isPath(b) ? key(a) === key(b) : a === b;
 };
-const RANK = (v) =>
+const RANK = (v: Val) =>
   v == null
     ? 9
     : isNode(v)
@@ -447,7 +554,7 @@ const RANK = (v) =>
                 : typeof v === "boolean"
                   ? 6
                   : 7;
-const order = (a, b) => {
+const order = (a: Val, b: Val): number => {
   const x = RANK(a),
     y = RANK(b);
   if (x !== y) return x - y;
@@ -466,10 +573,10 @@ const order = (a, b) => {
   }
   return a < b ? -1 : a > b ? 1 : 0;
 };
-const ids = new WeakMap();
+const ids = new WeakMap<object, number>();
 let last = 0;
-const idOf = (o) => ids.get(o) ?? (ids.set(o, ++last), last);
-const key = (v) =>
+const idOf = (o: object) => ids.get(o) ?? (ids.set(o, ++last), last);
+const key = (v: Val): string =>
   v == null
     ? "~"
     : isNode(v) || isRel(v)
@@ -484,16 +591,16 @@ const key = (v) =>
                 .map((k) => `${JSON.stringify(k)}:${key(v[k])}`)
                 .join()}}`
             : typeof v + JSON.stringify(v);
-const str = (v) => (v == null ? null : typeof v === "string" ? v : typeof v === "object" ? null : String(v)),
+const str = (v: Val) => (v == null ? null : typeof v === "string" ? v : typeof v === "object" ? null : String(v)),
   text =
-    (f) =>
-    (a, ...r) =>
+    (f: (a: string, ...r: Val[]) => Val) =>
+    (a: Val, ...r: Val[]) =>
       a == null ? null : typeof a === "string" ? f(a, ...r) : bad("글자"),
-  num = (f) => (a) => (a == null ? null : typeof a === "number" ? f(a) : bad("수")),
-  bad = (w) => {
+  num = (f: (a: number) => number) => (a: Val) => (a == null ? null : typeof a === "number" ? f(a) : bad("수")),
+  bad = (w: string): never => {
     throw Error(`${w}가 아닌 값에 쓸 수 없는 함수나 셈이 있음`);
   };
-const FN = {
+const FN: Record<string, (...a: Val[]) => Val> = {
   id: (x) => (x == null ? null : isNode(x) ? x.id : idOf(x)),
   labels: (x) => x?.labels ?? null,
   type: (x) => (x == null ? null : isRel(x) ? x.type : bad("관계")),
@@ -501,8 +608,8 @@ const FN = {
   keys: (x) => (x == null ? null : Object.keys(x.props ?? x)),
   size: (x) => (x == null ? null : typeof x === "string" ? [...x].length : Array.isArray(x) ? x.length : bad("목록")),
   length: (x) => (x == null ? null : isPath(x) ? (x.path.length - 1) / 2 : FN.size(x)),
-  nodes: (p) => p?.path.filter((_, i) => i % 2 === 0) ?? null,
-  relationships: (p) => p?.path.filter((_, i) => i % 2) ?? null,
+  nodes: (p) => p?.path.filter((_: Val, i: number) => i % 2 === 0) ?? null,
+  relationships: (p) => p?.path.filter((_: Val, i: number) => i % 2) ?? null,
   startnode: (r) => r?.a ?? null,
   endnode: (r) => r?.b ?? null,
   exists: (x) => x != null,
@@ -536,16 +643,21 @@ const FN = {
   coalesce: (...a) => a.find((x) => x != null) ?? null,
   range: (a, b, s = 1) => {
     if (!s || Math.abs((b - a) / s) > 1e6) throw Error("range의 범위가 잘못됨");
-    const l = [];
+    const l: number[] = [];
     for (let i = a; s > 0 ? i <= b : i >= b; i += s) l.push(i);
     return l;
   },
 };
 
 // ── 실행
-export function cypher(G, query, { ms = 10000 } = {}) {
+/** parse가 RETURN이 있는지 확인하므로 실제로는 늘 결과를 돌려줌 */
+export function cypher(
+  G: Graph,
+  query: string,
+  { ms = 10000 }: { ms?: number } = {},
+): { cols: string[]; rows: Row[]; notes: string[] } | undefined {
   const steps = parse(query),
-    notes = new Set(),
+    notes = new Set<string>(),
     end = Date.now() + ms;
   let tick = 0;
   const beat = () => {
@@ -556,16 +668,16 @@ export function cypher(G, query, { ms = 10000 } = {}) {
   };
   // 그래프마다 한 번만 만드는 찾아보기
   G.look ??= (() => {
-    const out = new Map(),
-      into = new Map(),
-      by = new Map(),
-      names = new Map(),
-      put = (m, k, v) => {
+    const out: Look["out"] = new Map(),
+      into: Look["into"] = new Map(),
+      by: Look["by"] = new Map(),
+      names: Look["names"] = new Map(),
+      put = <K, V>(m: Map<K, V[]>, k: K, v: V) => {
         const l = m.get(k);
         l ? l.push(v) : m.set(k, [v]);
       },
-      props = new Set(),
-      types = new Set();
+      props = new Set<string>(),
+      types = new Set<string>();
     for (const n of G.nodes) {
       for (const l of n.labels) put(by, l, n);
       for (const k in n.props) props.add(k);
@@ -580,8 +692,8 @@ export function cypher(G, query, { ms = 10000 } = {}) {
     return { out, into, by, names, props, types };
   })();
   const L = G.look,
-    none = [],
-    prop = (o, k) => {
+    none: never[] = [],
+    prop = (o: Val, k: string) => {
       if (o == null) return null;
       if (isNode(o) || isRel(o)) {
         if (!L.props.has(k)) notes.add(`"${k}"라는 속성은 없음. 있는 속성: ${[...L.props].join(", ")}`);
@@ -591,12 +703,12 @@ export function cypher(G, query, { ms = 10000 } = {}) {
         throw Error(`.${k}: 노드나 관계가 아닌 값의 속성은 읽을 수 없음`);
       return o[k] ?? null;
     };
-  const truth = (v) => {
+  const truth = (v: Val): boolean | null => {
     if (v == null) return null;
     if (typeof v !== "boolean") throw Error("참과 거짓이 아닌 값을 조건으로 쓸 수 없음");
     return v;
   };
-  const hasL = (n, ls) =>
+  const hasL = (n: Pick<GNode, "labels">, ls: string[][]) =>
     ls.every((any) =>
       any.some((l) => {
         if (!L.by.has(l)) notes.add(`"${l}"라는 이름표는 없음. 있는 이름표: ${[...L.by.keys()].join(", ")}`);
@@ -605,7 +717,7 @@ export function cypher(G, query, { ms = 10000 } = {}) {
     );
 
   // g가 있으면 집계는 g의 줄들로 셈
-  function ev(e, r, g) {
+  function ev(e: Expr, r: Row, g?: Row[]): Val {
     switch (e.t) {
       case "lit":
         return e.v;
@@ -685,15 +797,17 @@ export function cypher(G, query, { ms = 10000 } = {}) {
           b = ev(e.b, r, g);
         if (a == null || b == null) return null;
         if (e.o === "+") {
-          if (Array.isArray(a) || Array.isArray(b)) return [].concat(a, b);
-          if (typeof a === "string" || typeof b === "string") return str(a) + str(b);
+          if (Array.isArray(a) || Array.isArray(b)) return ([] as Val[]).concat(a, b);
+          if (typeof a === "string" || typeof b === "string") return str(a)! + str(b)!;
         }
         if (typeof a !== "number" || typeof b !== "number") return bad("수");
         if (e.o === "/" && Number.isInteger(a) && Number.isInteger(b)) {
           if (!b) throw Error("0으로 나눔");
           return Math.trunc(a / b);
         }
-        return { "+": a + b, "-": a - b, "*": a * b, "/": a / b, "%": a % b, "^": a ** b }[e.o];
+        return ({ "+": a + b, "-": a - b, "*": a * b, "/": a / b, "%": a % b, "^": a ** b } as Record<string, number>)[
+          e.o
+        ];
       }
       case "at": {
         const a = ev(e.a, r, g),
@@ -726,7 +840,7 @@ export function cypher(G, query, { ms = 10000 } = {}) {
       case "comp": {
         const l = ev(e.l, r, g);
         if (l == null) return null;
-        const o = [];
+        const o: Val[] = [];
         for (const x of l) {
           const q = { ...r, [e.v]: x };
           if (!e.w || truth(ev(e.w, q, g))) o.push(e.m ? ev(e.m, q, g) : x);
@@ -776,7 +890,7 @@ export function cypher(G, query, { ms = 10000 } = {}) {
         if (e.star) return g.length;
         let l = g.map((x) => ev(e.args[0], x)).filter((x) => x != null);
         if (e.distinct) {
-          const s = new Set();
+          const s = new Set<string>();
           l = l.filter((x) => {
             const k = key(x);
             return !s.has(k) && s.add(k);
@@ -785,7 +899,7 @@ export function cypher(G, query, { ms = 10000 } = {}) {
         if (e.f === "count") return l.length;
         if (e.f === "collect") return l;
         if (e.f === "min" || e.f === "max") {
-          let m = null;
+          let m: Val = null;
           for (const x of l) if (m === null || (e.f === "min" ? order(x, m) < 0 : order(x, m) > 0)) m = x;
           return m;
         }
@@ -794,10 +908,10 @@ export function cypher(G, query, { ms = 10000 } = {}) {
         return e.f === "sum" ? s : l.length ? s / l.length : null;
       }
     }
-    throw Error(`모르는 식: ${e.t}`);
+    throw Error(`모르는 식: ${(e as Expr).t}`);
   }
-  const pats = new Map(),
-    pat = (s) => {
+  const pats = new Map<Val, RegExp>(),
+    pat = (s: Val): RegExp => {
       if (!pats.has(s)) {
         let f = "u";
         const b = String(s).replace(/^\(\?([is]+)\)/, (_, x) => ((f += x), ""));
@@ -807,18 +921,18 @@ export function cypher(G, query, { ms = 10000 } = {}) {
           throw Error(`정규식을 읽을 수 없음: ${s}`);
         }
       }
-      return pats.get(s);
+      return pats.get(s)!;
     };
 
   // 모양 맞추기. 한 MATCH 안에서 같은 관계는 한 번만 씀. 조건은 필요한 이름이 정해지는 대로 바로 봐서 헛걸음을 줄임
-  function* match(l, row, where, quiet, reach) {
+  function* match(l: Chain[], row: Row, where: Expr | null, quiet: boolean, reach?: boolean): Generator<Row> {
     const news = new Set(
         l
           .flatMap((c) => [...c.nodes, ...c.rels, ...(c.path ? [{ v: c.path }] : [])].map((x) => x.v))
           .filter((v) => !(v in row)),
       ),
-      conj = [];
-    const cut = (e) => {
+      conj: { e: Expr; need: string[] }[] = [];
+    const cut = (e: Expr | null) => {
       if (e?.t === "and") {
         cut(e.a);
         cut(e.b);
@@ -828,24 +942,24 @@ export function cypher(G, query, { ms = 10000 } = {}) {
     if (quiet)
       for (const c of l)
         for (const x of [...c.nodes, ...c.rels]) if (x.named && !(x.v in row)) throw Error(`모르는 이름: ${x.v}`);
-    const ok = (r, v) =>
+    const ok = (r: Row, v: string | null) =>
         conj.every(
           (c) => (v !== null && !c.need.includes(v)) || !c.need.every((x) => x in r) || truth(ev(c.e, r)) === true,
         ),
-      fits = (x, o, r) => x.props.every(([k, e]) => eq(prop(o, k), ev(e, r)) === true),
-      fitN = (x, n, r) => hasL(n, x.labels) && fits(x, n, r),
-      fitR = (x, q, r) => {
+      fits = (x: NodePat | RelPat, o: Val, r: Row) => x.props.every(([k, e]) => eq(prop(o, k), ev(e, r)) === true),
+      fitN = (x: NodePat, n: GNode, r: Row) => hasL(n, x.labels) && fits(x, n, r),
+      fitR = (x: RelPat, q: GRel, r: Row) => {
         for (const t of x.types)
           if (!L.types.has(t)) notes.add(`"${t}"라는 관계는 없음. 있는 관계: ${[...L.types].join(", ")}`);
         return (!x.types.length || x.types.includes(q.type)) && fits(x, q, r);
       };
     if (!ok(row, null)) return;
-    const bind = (x, o, r) => {
+    const bind = (x: { v: string }, o: Val, r: Row): Row | null => {
       if (x.v in r) return (Array.isArray(o) ? key(r[x.v]) === key(o) : r[x.v] === o) ? r : null;
       const q = { ...r, [x.v]: o };
       return ok(q, x.v) ? q : null;
     };
-    const pool = (x, r) => {
+    const pool = (x: NodePat, r: Row): GNode[] => {
       if (x.v in r)
         return r[x.v] == null
           ? none
@@ -856,7 +970,7 @@ export function cypher(G, query, { ms = 10000 } = {}) {
               })();
       hasL({ labels: [] }, x.labels);
       let p = G.nodes;
-      const less = (q) => {
+      const less = (q: GNode[]) => {
         if (q.length < p.length) p = q;
       };
       for (const any of x.labels) if (any.length === 1) less(L.by.get(any[0]) ?? none);
@@ -864,7 +978,7 @@ export function cypher(G, query, { ms = 10000 } = {}) {
         x.props.find(([k]) => k === "name")?.[1] ??
         conj
           .map((c) => c.e)
-          .filter((e) => e.t === "cmp" && e.o === "=")
+          .filter((e): e is Extract<Expr, { t: "cmp" | "math" }> => e.t === "cmp" && e.o === "=")
           .flatMap((e) => [
             [e.a, e.b],
             [e.b, e.a],
@@ -881,14 +995,20 @@ export function cypher(G, query, { ms = 10000 } = {}) {
       if (nm) less(L.names.get(ev(nm, r)) ?? none);
       return p;
     };
-    const from = (x, n, dir) =>
+    const from = (x: RelPat, n: GNode, dir: number): GRel[] =>
         dir === 1
           ? (L.out.get(n) ?? none)
           : dir === -1
             ? (L.into.get(n) ?? none)
             : [...(L.out.get(n) ?? none), ...(L.into.get(n) ?? none).filter((q) => q.a !== q.b)],
-      other = (q, n) => (q.a === n ? q.b : q.a);
-    function* hop(x, n, dir, r, used) {
+      other = (q: GRel, n: GNode) => (q.a === n ? q.b : q.a);
+    function* hop(
+      x: RelPat,
+      n: GNode,
+      dir: number,
+      r: Row,
+      used: Set<GRel>,
+    ): Generator<[rels: GRel[] | null, to: GNode]> {
       // 관계 하나(또는 길이가 변하는 길)를 건넘 → [관계 목록, 도착]
       if (!x.len) {
         for (const q of from(x, n, dir)) {
@@ -904,7 +1024,7 @@ export function cypher(G, query, { ms = 10000 } = {}) {
         if (!lo) yield [[], n];
         let l = [n];
         for (let d = 1; d <= hi && l.length; d++) {
-          const nx = [];
+          const nx: GNode[] = [];
           for (const a of l)
             for (const q of from(x, a, dir)) {
               beat();
@@ -919,7 +1039,7 @@ export function cypher(G, query, { ms = 10000 } = {}) {
         }
         return;
       }
-      const go = function* (a, p) {
+      const go = function* (a: GNode, p: GRel[]): Generator<[GRel[], GNode]> {
         beat();
         if (p.length >= lo) yield [[...p], a];
         if (p.length < hi)
@@ -932,7 +1052,7 @@ export function cypher(G, query, { ms = 10000 } = {}) {
       };
       yield* go(n, []);
     }
-    function* solve(k, r, used) {
+    function* solve(k: number, r: Row, used: Set<GRel>): Generator<Row> {
       if (k === l.length) {
         yield r;
         return;
@@ -940,7 +1060,7 @@ export function cypher(G, query, { ms = 10000 } = {}) {
       const c = l[k],
         N = c.nodes,
         R = c.rels;
-      const path = (r, seg) => {
+      const path = (r: Row, seg: GRel[][]) => {
         if (!c.path) return r;
         const p = [r[N[0].v]];
         seg.forEach((s) => {
@@ -954,12 +1074,12 @@ export function cypher(G, query, { ms = 10000 } = {}) {
         for (const s of pool(a, r)) {
           const r1 = fitN(a, s, r) && bind(a, s, r);
           if (!r1) continue;
-          const prev = new Map([[s, null]]);
+          const prev = new Map<GNode, [GRel, GNode] | null>([[s, null]]);
           let l = [s];
           const want = b.v in r1 ? 1 : Infinity;
           let hit = 0;
           for (let d = 1; d <= (x.len?.[1] ?? 1) && l.length && hit < want; d++) {
-            const nx = [];
+            const nx: GNode[] = [];
             for (const n of l)
               for (const q of from(x, n, x.dir)) {
                 beat();
@@ -970,8 +1090,8 @@ export function cypher(G, query, { ms = 10000 } = {}) {
                 const r2 = fitN(b, t, r1) && bind(b, t, r1);
                 if (!r2) continue;
                 hit++;
-                const p = [];
-                for (let y = t; prev.get(y); y = prev.get(y)[1]) p.unshift(prev.get(y)[0]);
+                const p: GRel[] = [];
+                for (let y = t; prev.get(y); y = prev.get(y)![1]) p.unshift(prev.get(y)![0]);
                 const r3 = bind(x, x.len ? p : p[0], r2),
                   r4 = r3 && path(r3, [p]);
                 if (r4) yield* solve(k + 1, r4, used);
@@ -983,7 +1103,7 @@ export function cypher(G, query, { ms = 10000 } = {}) {
       }
       // 후보가 가장 적은 노드에서 시작해 오른쪽, 그다음 왼쪽으로
       let s = 0,
-        best = null;
+        best: GNode[] | null = null;
       N.forEach((x, i) => {
         const p = pool(x, r);
         if (!best || p.length < best.length) {
@@ -991,8 +1111,8 @@ export function cypher(G, query, { ms = 10000 } = {}) {
           s = i;
         }
       });
-      const seg = R.map(() => none);
-      const walk = function* (i, r, used) {
+      const seg: GRel[][] = R.map(() => none);
+      const walk = function* (i: number, r: Row, used: Set<GRel>): Generator<Row> {
         // i < 오른쪽 개수면 오른쪽으로, 넘으면 왼쪽으로
         const right = i < R.length - s,
           j = right ? s + i : R.length - 1 - i;
@@ -1015,7 +1135,7 @@ export function cypher(G, query, { ms = 10000 } = {}) {
           yield* walk(i + 1, r2, q ? new Set([...used, ...q]) : used);
         }
       };
-      for (const n of best) {
+      for (const n of best!) {
         beat();
         const r1 = fitN(N[s], n, r) && bind(N[s], n, r);
         if (r1) yield* walk(0, r1, used);
@@ -1025,20 +1145,23 @@ export function cypher(G, query, { ms = 10000 } = {}) {
   }
 
   // 묶고, 고르고, 줄 세우기
-  function project(p, rows) {
+  function project(p: Projection, rows: Iterable<Row>) {
     if (p.star && !vars.size && !p.items.length) throw Error("*로 돌려줄 이름이 없음");
-    const items = [...(p.star ? [...vars].map((v) => ({ e: { t: "var", v }, as: v })) : []), ...p.items],
+    const items: Projection["items"] = [
+        ...(p.star ? [...vars].map((v) => ({ e: { t: "var" as const, v }, as: v })) : []),
+        ...p.items,
+      ],
       cols = items.map((x) => x.as);
     if (new Set(cols).size < cols.length)
       throw Error(`같은 이름의 열이 둘 있음: ${cols.find((c, i) => cols.indexOf(c) < i)}`);
-    let l;
+    let l: Iterable<Made>;
     const agg = items.some((x) => hasAgg(x.e)),
       byText = new Map(
         items.map((x) => [JSON.stringify(x.e, (k, v) => (k === "at" && typeof v === "number" ? undefined : v)), x.as]),
       );
     if (agg) {
       const ks = items.filter((x) => !hasAgg(x.e)),
-        m = new Map();
+        m = new Map<string, Row[]>();
       for (const r of rows) {
         beat();
         const k = ks.map((x) => key(ev(x.e, r))).join("\u0001"),
@@ -1052,7 +1175,7 @@ export function cypher(G, query, { ms = 10000 } = {}) {
         r: Object.fromEntries(items.map((x) => [x.as, ev(x.e, g[0] ?? {}, g)])),
       }));
     } else {
-      const it = function* () {
+      const it = function* (): Generator<Made> {
         for (const r of rows) yield { src: r, r: Object.fromEntries(items.map((x) => [x.as, ev(x.e, r)])) };
       };
       l = it();
@@ -1060,7 +1183,7 @@ export function cypher(G, query, { ms = 10000 } = {}) {
     if (p.distinct) {
       const old = l;
       l = (function* () {
-        const s = new Set();
+        const s = new Set<string>();
         for (const x of old) {
           const k = cols.map((c) => key(x.r[c])).join("\u0001");
           if (!s.has(k)) {
@@ -1070,7 +1193,7 @@ export function cypher(G, query, { ms = 10000 } = {}) {
         }
       })();
     }
-    const n = (e, w) => {
+    const n = (e: Expr, w: string) => {
         const v = ev(e, {});
         if (!Number.isInteger(v) || v < 0) throw Error(`${w} 뒤에는 0 이상의 정수가 있어야 함`);
         return v;
@@ -1094,7 +1217,7 @@ export function cypher(G, query, { ms = 10000 } = {}) {
       });
       l = all.map((o) => o.x);
     }
-    const out = [];
+    const out: Row[] = [];
     let at = 0;
     if (limit)
       for (const x of l) {
@@ -1105,8 +1228,8 @@ export function cypher(G, query, { ms = 10000 } = {}) {
     return { cols, rows: out };
   }
 
-  let rows = [{}],
-    vars = new Set();
+  let rows: Iterable<Row> = [{}],
+    vars = new Set<string>();
   for (let i = 0; i < steps.length; i++) {
     const s = steps[i],
       prev = rows;
@@ -1129,7 +1252,7 @@ export function cypher(G, query, { ms = 10000 } = {}) {
           !c.path &&
           !c.short &&
           !R[0].named &&
-          R[0].len?.[0] <= 1 &&
+          R[0].len?.[0]! <= 1 &&
           R[0].dir,
         dist =
           nx &&
@@ -1167,11 +1290,11 @@ export function cypher(G, query, { ms = 10000 } = {}) {
       if (s.t === "return") return { ...o, notes: [...notes] };
       vars = new Set(o.cols);
       if (s.where) for (const v of free(s.where)) if (!vars.has(v)) throw Error(`WITH 뒤에 남지 않은 이름: ${v}`);
-      rows = s.where ? o.rows.filter((r) => truth(ev(s.where, r)) === true) : o.rows;
+      rows = s.where ? o.rows.filter((r) => truth(ev(s.where!, r)) === true) : o.rows;
     }
   }
 }
-export const kindOf = (v) =>
+export const kindOf = (v: Val) =>
   isNode(v)
     ? "node"
     : isRel(v)

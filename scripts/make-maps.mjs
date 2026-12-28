@@ -22,7 +22,7 @@ const base = path.dirname(path.resolve(file)),
   p = (f) => path.resolve(base, f);
 const run = (script, a) =>
   new Promise((ok) => {
-    const c = spawn(process.execPath, [path.join(here, script), ...a]);
+    const c = spawn(process.execPath, ["--no-warnings", path.join(here, script), ...a]);
     let o = "";
     c.stdout.on("data", (d) => (o += d));
     c.stderr.on("data", (d) => (o += d));
