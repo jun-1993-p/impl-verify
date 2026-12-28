@@ -83,6 +83,7 @@ function explorer(canvas, X, on) {
   function show(kind, arg) {
     mark = null; if (kind === "path") { for (const c of arg) for (const i of X.calls[c].slice(0, 2)) for (let q = T.get(fnId[i])?.up; q; q = T.get(q).up) open.add(q); layout(); const ids = [...new Set(arg.flatMap((c) => X.calls[c].slice(0, 2).map((i) => fnId[i])))], ks = new Set(arg.map((c) => `${fnId[X.calls[c][0]]}>${fnId[X.calls[c][1]]}`)); mark = { nodes: new Map(ids.map((i, k) => [i, k])), use: new Set(edges.flatMap((e, i) => (ks.has(`${e.a}>${e.b}`) ? [i] : []))) }; fit(ids); }
     else if (kind === "impact") { const lv = new Map(); for (const [i, n] of arg) { if (!fnId[i]) continue; const s = shown(fnId[i]); lv.set(s, Math.min(n, lv.get(s) ?? 99)); } mark = { hot: true, nodes: lv, self: sel && shown(sel), used: new Set(edges.flatMap((e, i) => (lv.has(e.a) && lv.has(e.b) && lv.get(e.a) > lv.get(e.b) ? [i] : []))) }; draw(); }
+    else if (kind === "light") { for (const id of arg) for (let q = T.get(id)?.up; q; q = T.get(q).up) open.add(q); layout(); const ids = arg.filter((id) => T.has(id)), s = new Set(ids); mark = { nodes: new Map(ids.map((i) => [i, 0])), use: new Set(edges.flatMap((e, i) => (s.has(e.a) && s.has(e.b) ? [i] : []))) }; fit(ids); }
     else if (kind === "set") { mark = { nodes: new Map(arg.map((i) => [i, 0])), use: new Set(edges.flatMap((e, i) => (arg.includes(e.a) && arg.includes(e.b) ? [i] : []))) }; draw(); } else draw();
   }
   css(); layout();
@@ -91,5 +92,5 @@ function explorer(canvas, X, on) {
     level(k) { open.clear(); if (k !== "g") for (const t of T.values()) if (t.kids.length && (k === "x" || t.kind === "g")) open.add(t.id); layout(); fit(); }, kinds(s) { kinds = s; link(); draw(); }, depth(n) { depth = n; draw(); },
     // 시험용: 고른 상자가 쓰는 상자 수, 같은 층에서 겹친 상자 수, 화면 좌표
     uses: () => { const n = near(); return new Set([...(n?.use ?? [])].map((i) => edges[i].b)).size; }, overlaps: () => { let c = 0; const by = {}; for (const b of box.values()) (by[T.get(b.id).up ?? ""] ??= []).push(b); for (const l of Object.values(by)) for (let i = 0; i < l.length; i++) for (let j = i + 1; j < l.length; j++) if (Math.min(l[i].x + l[i].w, l[j].x + l[j].w) - Math.max(l[i].x, l[j].x) > 1 && Math.min(l[i].y + l[i].h, l[j].y + l[j].h) - Math.max(l[i].y, l[j].y) > 1) c++; return c; },
-    spot: (id) => { const b = box.get(id), r = canvas.getBoundingClientRect(); return b && [r.x + view.x + (b.x + b.w / 2) * view.z, r.y + view.y + (b.y + Math.min(17, b.h / 2)) * view.z]; }, count: () => [box.size, edges.length] };
+    spot: (id) => { const b = box.get(id), r = canvas.getBoundingClientRect(); return b && [r.x + view.x + (b.x + b.w / 2) * view.z, r.y + view.y + (b.y + Math.min(17, b.h / 2)) * view.z]; }, count: () => [box.size, edges.length], lights: () => mark?.nodes.size ?? 0 };
 }

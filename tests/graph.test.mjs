@@ -10,7 +10,7 @@ import { fileURLToPath } from "node:url";
 import { atlasDir } from "../scripts/flow.mjs";
 import { wiki } from "../scripts/wiki.mjs";
 
-const here = path.dirname(fileURLToPath(import.meta.url)), dir = mkdtempSync(path.join(os.tmpdir(), "impl-verify-graph-")), at = (...f) => path.join(dir, ...f), json = (f) => JSON.parse(readFileSync(at(f), "utf8"));
+const here = path.dirname(fileURLToPath(import.meta.url)), dir = mkdtempSync(path.join(os.tmpdir(), "spec-atlas-graph-")), at = (...f) => path.join(dir, ...f), json = (f) => JSON.parse(readFileSync(at(f), "utf8"));
 const put = (f, s) => { mkdirSync(path.dirname(at(f)), { recursive: true }); writeFileSync(at(f), typeof s === "string" ? s : JSON.stringify(s)); };
 const run = (name, ...a) => new Promise((ok) => { const c = spawn(process.execPath, ["--no-warnings", path.join(here, "../scripts", name), ...a]); let out = ""; for (const s of [c.stdout, c.stderr]) s.setEncoding("utf8").on("data", (d) => (out += d)); c.on("close", (code) => ok({ code, out })); });
 after(() => rmSync(dir, { recursive: true, force: true }));

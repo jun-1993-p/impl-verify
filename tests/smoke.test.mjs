@@ -8,7 +8,7 @@ import path from "node:path";
 import { after, test } from "node:test";
 import { fileURLToPath } from "node:url";
 
-const here = path.dirname(fileURLToPath(import.meta.url)), shop = path.join(here, "../examples/shop"), dir = mkdtempSync(path.join(os.tmpdir(), "impl-verify-"));
+const here = path.dirname(fileURLToPath(import.meta.url)), shop = path.join(here, "../examples/shop"), dir = mkdtempSync(path.join(os.tmpdir(), "spec-atlas-"));
 after(() => rmSync(dir, { recursive: true, force: true }));
 const run = (name, ...a) => spawnSync(process.execPath, [path.join(here, "../scripts", name), ...a], { encoding: "utf8" });
 const at = (f) => path.join(dir, f), json = (f) => JSON.parse(readFileSync(at(f), "utf8"));

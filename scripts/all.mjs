@@ -60,11 +60,14 @@ if (mode === "start") {
   const isCmd = test && /\s/.test(test.trim()) && !/^[^\s]*\*/.test(test), testGlob = isCmd || !test ? "**/*.{test,spec}.{js,ts,mjs,cjs,jsx,tsx,mts},**/test_*.py,**/*_test.{py,go,dart}" : test;
 
   // 5. 서로 기다릴 필요가 없는 일은 동시에
-  const [idx] = await Promise.all([
+  const meaning = !rest.includes("--no-meaning"); let prep = null;
+  const [, idx] = await Promise.all([
+    meaning ? run("meaning.mjs", "prepare").then((r) => { prep = r; }) : skip("뜻으로 찾기", "--no-meaning. 결과 화면에서는 글자로만 찾음"),
     run("flow.mjs", "index", root, "--db", w("flow.db")).then((r) => note("호출 색인", r)),
     ids.length ? run("inventory.mjs", root, ids.join(","), "--out", w("inventory.json")).then((r) => note("언급 세기", r)) : null,
     test ? run("run-tests.mjs", root, ...(isCmd ? ["--cmd", test, ...(/^mvn/.test(test) ? ["--junit", "**/target/surefire-reports/*.xml"] : [])] : [test]), "--out", w("tests.json")).then((r) => { const t = existsSync(w("tests.json")) ? json(w("tests.json")) : {}; note("시험", r, `${t.summary ? `통과 ${t.summary.pass}, 실패 ${t.summary.fail}, 건너뜀 ${t.summary.skipped}` : `실행 실패: ${t.error ?? ""}`}\n${r.err}`); }) : skip("시험", "시험 명령을 찾지 못함. --test로 줄 것"),
   ]);
+  if (prep) { if (prep.code) say(`[뜻으로 찾기] 준비하지 못함: ${cut(prep.err || prep.all, 3)}\n  finish에서 한 번 더 시도함`); else note("뜻으로 찾기", prep); }
   if (idx.code) die("호출 색인에 실패해 선을 검사할 수 없음. 위 오류를 고친 뒤 다시 실행할 것");
   { const r = await run("graph.mjs", "analyze", root, "--db", w("flow.db"), "--out", w("graph.json")); note("코드 훑기", r, cut(r.all, 80)); if (r.code) die("코드 분석에 실패함"); }
   // 앞선 결과의 커밋과 다르면 무엇을 다시 볼지 코드에서 계산. 앞선 지도와 판정의 줄 번호는 그 커밋 기준
@@ -77,7 +80,7 @@ if (mode === "start") {
     note("가짜 찾기", await run("detect-injection.mjs", root, testGlob, "--out", w("injection.json")));
     const d = await run("draft-verdicts.mjs", W, ...(noJson.length ? ["--ids", noJson.join(",")] : [])); note("판정 초안", d, d.err); if (d.code) die("판정 초안을 만들지 못함"); writeFileSync(w("verdicts-draft.json"), `${d.out}\n`);
   }
-  save(w("state.json"), { root, commit, name, specDir, ids, noJson, notice, test, testGlob, steps, skipped });
+  save(w("state.json"), { root, commit, name, specDir, ids, noJson, notice, test, testGlob, meaning, steps, skipped });
 
   const js = existsSync(w("spec/index.json")) ? json(w("spec/index.json")) : [];
   say(`\n남은 일 (모두 해야 finish가 끝남). 작업 폴더: ${W}`);
@@ -116,8 +119,8 @@ if (mode === "start") {
   for (const f of ["logic.json", ...inner.map((x) => x[1])]) { const L = json(w(f)); if (S.commit) { L.commit = S.commit.slice(0, 7); save(w(f), L); } }
   const files = ["logic.json", ...inner.map((x) => x[1])].map(w).join(","), [fl, gr] = await Promise.all([run("flow.mjs", "check", R, "--db", w("flow.db"), "--maps", files, "--write", "--missing"), run("graph.mjs", "analyze", R, "--db", w("flow.db"), "--out", w("graph.json"), "--maps", files, ...(spec ? ["--verdicts", w("verdicts.json")] : []))]); writeFileSync(w("flow-check.txt"), `${fl.all}\n`);
   say(`[지도 선 검사] ${fl.all.split("\n").filter((l) => /^\S+\.json: 선|^문제|^주의|^선 검사/.test(l)).join("\n  ")}\n  자세한 결과: ${w("flow-check.txt")}`); if (fl.code) bad.push("지도 선 검사"); step("코드 분석", gr, 90);
-  save(w("maps.json"), { view: "system.html", out: "map.html", overview: "logic.json", inside: Object.fromEntries(inner), target: R, flow: "flow.db", graph: "graph.json", ...(existsSync(w("impact.json")) ? { impact: "impact.json" } : {}), ...(S.specDir ? { docs: S.specDir } : {}), ...(spec ? { spec: "spec", coverage: "coverage.json", verdicts: "verdicts.json" } : {}), ...(S.noJson.length ? { ids: S.noJson } : {}) });
-  if (!fl.code && !gr.code) step("지도와 화면", await run("make-maps.mjs", w("maps.json")), 60);
+  save(w("maps.json"), { view: "system.html", out: "map.html", overview: "logic.json", inside: Object.fromEntries(inner), target: R, flow: "flow.db", graph: "graph.json", ...(S.meaning !== false ? { meaning: "meaning.json" } : {}), ...(existsSync(w("impact.json")) ? { impact: "impact.json" } : {}), ...(S.specDir ? { docs: S.specDir } : {}), ...(spec ? { spec: "spec", coverage: "coverage.json", verdicts: "verdicts.json" } : {}), ...(S.noJson.length ? { ids: S.noJson } : {}) });
+  let blind = null; if (!fl.code && !gr.code) { say("[지도와 화면] 만드는 중. 뜻 자료를 처음 만들 때는 함수 2천 개에 1분 반쯤 걸림"); blind = /뜻으로 찾기: 빠짐.*/.exec(step("지도와 화면", await run("make-maps.mjs", w("maps.json")), 60).all)?.[0]; }
 
   // 4. 보고서가 판정 파일과 같은지
   let report = readFileSync(w("report.md"), "utf8"); const E = [];
@@ -132,11 +135,12 @@ if (mode === "start") {
   if (bad.length) die(`\n끝나지 않음. 고칠 것: ${[...new Set(bad)].join(", ")}`);
 
   // 5. 결과 복사. 지도 자리에는 위치와 선 검사 결과를 적음
-  const out = path.resolve(opt("--out") ?? path.join(os.homedir(), "impl-verify-results", `${S.name}${S.commit ? `-${S.commit.slice(0, 7)}` : ""}`)), count = ["logic.json", ...inner.map((x) => x[1])].map((f) => json(w(f)).edges).flat(), ok = count.filter((e) => e.proof).length, soft = count.filter((e) => e.inferred).length, wait = count.filter((e) => e.event).length;
+  const out = path.resolve(opt("--out") ?? path.join(os.homedir(), "spec-atlas-results", `${S.name}${S.commit ? `-${S.commit.slice(0, 7)}` : ""}`)), count = ["logic.json", ...inner.map((x) => x[1])].map((f) => json(w(f)).edges).flat(), ok = count.filter((e) => e.proof).length, soft = count.filter((e) => e.inferred).length, wait = count.filter((e) => e.event).length;
   mkdirSync(out, { recursive: true }); report = report.replace("{{로직 지도}}", () => `로직 지도는 같은 폴더의 \`system.html\`에 있습니다. 전체 지도와 안쪽 지도 ${inner.length}개의 선 ${count.length}개 중 ${ok}개는 코드에서 이어지는 길을 찾았습니다${wait ? `(그중 ${wait}개는 누르기나 응답 같은 사건을 거침)` : ""}.${soft ? ` ${soft}개는 찾지 못해 점선으로 그렸습니다.` : ""} 같은 내용의 위키는 \`wiki/README.md\`부터 읽을 수 있습니다.`); writeFileSync(path.join(out, "report.md"), report);
   for (const f of ["system.html", "map.png", "verdicts.json", "flow-check.txt", "logic.json", ...inner.map((x) => x[1])]) if (existsSync(w(f))) copyFileSync(w(f), path.join(out, f));
   // 위키: 앞서 만든 쪽만 바꿈
   const wk = path.join(out, "wiki"), had = path.join(wk, ".pages"); mkdirSync(wk, { recursive: true }); if (existsSync(had)) for (const f of json(had)) rmSync(path.join(wk, f), { force: true }); for (const f of [...json(w("wiki/.pages")), ".pages"]) copyFileSync(w(`wiki/${f}`), path.join(wk, f));
   for (const x of S.skipped) say(`건너뛴 단계: ${x.name} (${x.why})`);
-  say(`\n모두 끝남: ${out}\n선 ${count.length}개: 증명 ${ok}(사건을 거침 ${wait}), 점선 ${soft}`);
+  if (blind) say(`주의: ${blind}`);
+  say(`\n모두 끝남: ${out}\n선 ${count.length}개: 증명 ${ok}(사건을 거침 ${wait}), 점선 ${soft}\n묻기: node "${path.join(here, "ask.mjs")}" find "찾을 말" --in "${out}"   화면에서 뜻으로 찾기: ... serve --in "${out}"`);
 }

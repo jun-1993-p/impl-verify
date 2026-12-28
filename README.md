@@ -1,4 +1,6 @@
-# impl-verify
+# spec-atlas
+
+> 0.4.0에서 이름을 `impl-verify`에서 `spec-atlas`로 바꿨습니다. 예전 이름으로 설치했다면 지우고 새 이름으로 다시 설치합니다. 앞서 만든 `~/impl-verify-results`의 결과는 그대로 쓸 수 있습니다.
 
 명세 문서와 실제 코드를 작업 단위로 대조해 **일치·차이·미구현·확인 불가**를 판정하는 에이전트 스킬(`SKILL.md`)입니다. 시스템 전체를 한눈에 보고 눌러 볼 수 있는 **결과 화면**(HTML 파일 하나)과 **코드 위키**도 만듭니다. 한 번 부르면 준비부터 결과까지 전부 실행합니다.
 
@@ -19,6 +21,8 @@
 - **변경 영향:** 새 커밋으로 다시 실행하면 다시 볼 작업과 칸을 골라 줍니다.
 - **빠진 기능 찾기:** 지도에 없는 폴더가 있으면, 넣거나 이유를 적기 전에는 끝나지 않습니다.
 - **확인할 후보:** 받는 곳이 없는 API 경로, 응답에 없는 항목, 받는 곳이 없는 신호, 외부 입력이 닿는 위험한 곳을 모읍니다.
+- **말로 찾기:** "얼굴이 같은 사람인지 비교"라고 쓰면 `compareFaces`를 찾습니다. 글자와 뜻을 함께 봅니다. 모델은 내 컴퓨터에서만 돕니다.
+- **Cypher 질의:** "아무도 부르지 않는 함수", "서로 쓰는 폴더"처럼 관계를 묻고, 결과를 코드 그림에서 봅니다.
 - **위키:** 흐름, 폴더, 작업, API를 마크다운 문서로 만듭니다. 어디에도 자동으로 올리지 않습니다.
 - **AI가 읽을 글:** 화면과 같은 내용을 글과 JSON으로 HTML 안에 넣습니다.
 - **게시용 보고서(요청할 때):** 지도를 이미지 파일 없이 마크다운 글로 넣습니다. GitHub와 velog가 그림으로 바꿔 보여 줍니다.
@@ -51,44 +55,44 @@
 Claude Code 안에서 입력합니다.
 
 ```text
-/plugin marketplace add jun-1993-p/impl-verify
-/plugin install impl-verify@impl-verify
+/plugin marketplace add jun-1993-p/spec-atlas
+/plugin install spec-atlas@spec-atlas
 ```
 
 터미널에서도 할 수 있습니다.
 
 ```bash
-claude plugin marketplace add jun-1993-p/impl-verify
-claude plugin install impl-verify@impl-verify
+claude plugin marketplace add jun-1993-p/spec-atlas
+claude plugin install spec-atlas@spec-atlas
 ```
 
-호출 이름은 `/impl-verify:impl-verify`입니다. 목록에 없으면 `/reload-plugins`를 입력하거나 Claude Code를 다시 시작합니다.
+호출 이름은 `/spec-atlas:spec-atlas`입니다. 목록에 없으면 `/reload-plugins`를 입력하거나 Claude Code를 다시 시작합니다.
 
 ```bash
 # 업데이트
-claude plugin marketplace update impl-verify
-claude plugin update impl-verify@impl-verify
+claude plugin marketplace update spec-atlas
+claude plugin update spec-atlas@spec-atlas
 
 # 제거
-claude plugin uninstall impl-verify@impl-verify
-claude plugin marketplace remove impl-verify
+claude plugin uninstall spec-atlas@spec-atlas
+claude plugin marketplace remove spec-atlas
 ```
 
 ### 방법 2: git clone
 
-스킬을 직접 고쳐 쓰거나 짧은 이름 `/impl-verify`로 부르고 싶을 때 씁니다.
+스킬을 직접 고쳐 쓰거나 짧은 이름 `/spec-atlas`로 부르고 싶을 때 씁니다.
 
 ```bash
 # macOS, Linux, Git Bash
-git clone https://github.com/jun-1993-p/impl-verify ~/.claude/skills/impl-verify
+git clone https://github.com/jun-1993-p/spec-atlas ~/.claude/skills/spec-atlas
 ```
 
 ```powershell
 # Windows PowerShell
-git clone https://github.com/jun-1993-p/impl-verify "$HOME\.claude\skills\impl-verify"
+git clone https://github.com/jun-1993-p/spec-atlas "$HOME\.claude\skills\spec-atlas"
 ```
 
-- 한 프로젝트에서만 쓰려면 그 프로젝트의 `.claude/skills/impl-verify`에 clone합니다.
+- 한 프로젝트에서만 쓰려면 그 프로젝트의 `.claude/skills/spec-atlas`에 clone합니다.
 - 업데이트는 그 폴더에서 `git pull`, 제거는 폴더 삭제입니다.
 
 ## 사용
@@ -100,7 +104,7 @@ Claude Code에서 말로 요청합니다.
 - "이 시스템의 로직 지도를 그려줘"
 - "승인 단계를 함수 단위로 자세히 그려줘"
 
-명세가 없어도 로직 지도는 만들 수 있습니다. 로컬 폴더를 줘도 원격(`origin`)에 등록된 최신 커밋을 따로 받아 봅니다. 결과는 `~/impl-verify-results/<이름>-<커밋>`에 남습니다.
+명세가 없어도 로직 지도는 만들 수 있습니다. 로컬 폴더를 줘도 원격(`origin`)에 등록된 최신 커밋을 따로 받아 봅니다. 결과는 `~/spec-atlas-results/<이름>-<커밋>`에 남습니다.
 
 | 파일 | 내용 |
 |---|---|
@@ -178,8 +182,21 @@ node scripts/make-maps.mjs work/maps.json   # work/system.html
 
 pytest 없이 스크립트만 확인하려면 `node --test tests/*.test.mjs`를 실행합니다.
 
+## 결과에 묻기
+
+```bash
+node scripts/ask.mjs find "동의를 거둬들이는 곳"
+node scripts/ask.mjs cypher "MATCH (a:Function)-[:CALLS]->(b) RETURN b.name, count(*) AS n ORDER BY n DESC LIMIT 5"
+node scripts/ask.mjs serve     # 화면에서도 뜻으로 찾기. 이 컴퓨터에서만 열리는 주소가 나옴
+```
+
+- 화면의 "묻기" 탭에서도 됩니다. 파일을 바로 열면 글자 찾기와 Cypher가 되고, 뜻으로 찾기는 `serve`로 열어야 됩니다.
+- Cypher는 읽기만 됩니다. `MATCH`, `OPTIONAL MATCH`, `WHERE`, `WITH`, `UNWIND`, `RETURN`, 집계, `*1..3`, `shortestPath`를 씁니다. `UNION`, `CALL`, `EXISTS {}`는 안 됩니다.
+- 함수 1,842개인 저장소에서, 정답을 먼저 정해 둔 질문 20개로 쟀습니다. 맞는 코드가 10위 안에 든 것은 글자만 9개, 글자와 뜻을 합치면 14개였습니다. 못 찾는 질문도 있으니 다른 말로도 찾아 보세요.
+
 ## 알아둘 점
 
+- 뜻으로 찾기에 쓸 모델과 부품(약 280MB)을 처음 한 번 `meaning/`에 받습니다. 필요 없으면 `start`에 `--no-meaning`을 붙입니다. 뜻 자료를 처음 만들 때 함수 2천 개에 1분 반쯤 걸리고, 다음부터는 바뀐 것만 계산합니다.
 - `system.html`에는 대상의 소스 코드(최대 4MB)와 저장소 주소가 들어가고, `wiki/`에도 함수 이름과 주소가 들어갑니다. 비공개 저장소의 결과를 공유할 때 주의하세요.
 - 시험을 실행하면 **대상 저장소의 코드가 내 컴퓨터에서 실행됩니다.** 믿을 수 있는 저장소에만 쓰세요.
 - velog용 지도는 공개된 velog 소스의 변환 과정으로 확인했습니다. 올리기 전에 미리보기를 확인하세요. 휴대폰에서는 폭이 넘칠 수 있습니다.

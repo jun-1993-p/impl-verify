@@ -9,7 +9,7 @@ import { after, before, describe, test } from "node:test";
 import { fileURLToPath } from "node:url";
 import { atlasDir } from "../scripts/flow.mjs";
 
-const here = path.dirname(fileURLToPath(import.meta.url)), dir = mkdtempSync(path.join(os.tmpdir(), "impl-verify-flow-")), at = (...f) => path.join(dir, ...f);
+const here = path.dirname(fileURLToPath(import.meta.url)), dir = mkdtempSync(path.join(os.tmpdir(), "spec-atlas-flow-")), at = (...f) => path.join(dir, ...f);
 const put = (f, s) => { mkdirSync(path.dirname(at(f)), { recursive: true }); writeFileSync(at(f), typeof s === "string" ? s : JSON.stringify(s)); };
 const run = (name, ...a) => new Promise((ok) => { const c = spawn(process.execPath, ["--no-warnings", path.join(here, "../scripts", name), ...a]); let out = ""; for (const s of [c.stdout, c.stderr]) s.setEncoding("utf8").on("data", (d) => (out += d)); c.on("close", (code) => ok({ code, out })); });
 after(() => rmSync(dir, { recursive: true, force: true }));
@@ -95,13 +95,13 @@ test("all.mjs: 빠진 것이 있으면 끝나지 않고, 다 있으면 결과를
   const n = (v) => V.filter((x) => x.verdict === v).length, report = (k) => `# 가게\n\n${["일치", "차이", "미구현", "확인 불가"].map((v) => `| ${v} | ${n(v) + (v === "일치" ? k : 0)} |`).join("\n")}\n\n{{로직 지도}}\n\n${V.map((v) => `| ${v.id} | ${v.verdict} |`).join("\n")}\n\n## 차이\n\n## 미구현과 확인 불가\n\n## 한계\n`;
   w("report.md", report(1)); const off = await run("all.mjs", "finish", W, "--out", R); assert.equal(off.code, 1, off.out); assert.match(off.out, /요약 표의 일치는 2이어야 함/); assert.ok(!existsSync(R));
   w("report.md", report(0)); const ok = await run("all.mjs", "finish", W, "--out", R); assert.equal(ok.code, 0, ok.out);
-  for (const f of ["system.html", "report.md", "verdicts.json", "flow-check.txt", "logic.json", "wiki/README.md", "wiki/folder-pricing.md"]) assert.ok(existsSync(path.join(R, f)), f); assert.doesNotMatch(readFileSync(path.join(R, "report.md"), "utf8"), /\{\{/);
+  for (const f of ["system.html", "report.md", "verdicts.json", "flow-check.txt", "logic.json", "wiki/README.md", "wiki/folder-pricing.md"]) assert.ok(existsSync(path.join(R, f)), f); assert.match(ok.out, /뜻으로 찾기: \d+개 준비/); { const r = await run("ask.mjs", "cypher", "MATCH (a:Function {name:'checkout'})-[:CALLS]->(b) RETURN b.name ORDER BY b.name", "--in", R); assert.equal(r.code, 0, r.out); assert.match(r.out, /apply\nhold\nnext_state\ntotal\n4줄/); const f = await run("ask.mjs", "find", "쿠폰", "--in", R, "--json"), o = JSON.parse(f.out); assert.equal(o.meaning, true); assert.ok(o.results.some((x) => x.title === "coupon" && x.by.includes("글자"))); } assert.doesNotMatch(readFileSync(path.join(R, "report.md"), "utf8"), /\{\{/);
 });
 
 test("all.mjs: 커밋이 바뀐 뒤 다시 시작하면 무엇을 다시 볼지 알려 준다", async () => {
   const app = at("again"), W = at("again-work"), git = (...a) => { const r = spawnSync("git", ["-C", app, "-c", "user.name=t", "-c", "user.email=t@t", ...a], { encoding: "utf8" }); assert.equal(r.status, 0, r.stderr); };
   put("again/src/app.js", APP); put("again/src/check.js", CHECK); git("init", "-q"); git("add", "."); git("commit", "-qm", "1");
-  const a = await run("all.mjs", "start", app, "--work", W); assert.equal(a.code, 0, a.out); assert.doesNotMatch(a.out, /변경 영향/); assert.match(a.out, /폴더 .*: 파일 2개, 함수 6개/); writeFileSync(path.join(W, "logic.json"), JSON.stringify({ ...GOOD, folders: {} }));
+  const a = await run("all.mjs", "start", app, "--work", W, "--no-meaning"); assert.equal(a.code, 0, a.out); assert.doesNotMatch(a.out, /변경 영향/); assert.match(a.out, /폴더 .*: 파일 2개, 함수 6개/); writeFileSync(path.join(W, "logic.json"), JSON.stringify({ ...GOOD, folders: {} }));
   put("again/src/check.js", CHECK.replace("x < 0", "x <= 0")); git("commit", "-qam", "2");
-  const b = await run("all.mjs", "start", app, "--work", W); assert.equal(b.code, 0, b.out); assert.match(b.out, /바뀐 함수 1개/); assert.match(b.out, /다시 그릴 칸 \(직접 바뀜\): 음수 \[logic\.json\]/); assert.match(b.out, /확인할 칸 \(2번 건너까지\): 부름, 멈춤인가, 멈춤, 저장, 기록/);
+  const b = await run("all.mjs", "start", app, "--work", W, "--no-meaning"); assert.equal(b.code, 0, b.out); assert.match(b.out, /바뀐 함수 1개/); assert.match(b.out, /다시 그릴 칸 \(직접 바뀜\): 음수 \[logic\.json\]/); assert.match(b.out, /확인할 칸 \(2번 건너까지\): 부름, 멈춤인가, 멈춤, 저장, 기록/);
 });
