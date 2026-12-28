@@ -42,7 +42,7 @@
 | Chrome 또는 Edge | 지도를 PNG로 저장하거나 눌러 보는 시험을 할 때. 없어도 HTML은 만들어집니다 |
 | TypeScript 5.x | JS/TS의 함수·조건을 자동으로 뽑을 때. 대상에 이미 있으면 그것을 씁니다 |
 
-직접 설치할 npm 패키지는 없습니다. 결과 화면은 인터넷 없이 열립니다. Windows 11에서 확인했고 macOS와 Linux에서는 아직 확인하지 않았습니다. Windows에서는 Git Bash가 필요합니다.
+직접 설치할 npm 패키지는 없습니다. 결과 화면은 인터넷 없이 열립니다. Windows 11에서 직접 써 보며 확인했습니다. macOS와 Linux에서는 자동 시험(CI)만 통과했습니다. Windows에서는 Git Bash가 필요합니다.
 
 ## 설치
 
@@ -165,7 +165,7 @@ node scripts/map-scenarios.mjs examples/shop work/spec --tests work/tests.json -
 node scripts/draft-verdicts.mjs work > work/verdicts.json
 node scripts/check-verdicts.mjs examples/shop work/verdicts.json
 cp examples/shop/logic.json examples/shop/maps.json work/
-node scripts/flow.mjs index examples/shop --db work/flow.db
+node scripts/flow.mts index examples/shop --db work/flow.db
 node scripts/graph.mjs analyze examples/shop --db work/flow.db --out work/graph.json --maps work/logic.json --verdicts work/verdicts.json
 node scripts/make-maps.mjs work/maps.json   # work/system.html
 ```
@@ -180,7 +180,7 @@ node scripts/make-maps.mjs work/maps.json   # work/system.html
 | T04 주문 상태 | 사례 파일로 전부 시험 | 일치 |
 | T05 환불 | 구현 폴더가 없음 | 확인 불가 |
 
-pytest 없이 스크립트만 확인하려면 `node --test tests/*.test.mjs`를 실행합니다. 스크립트를 고친 뒤에는 `npx prettier@3.10.3 --write scripts tests`로 형식을 맞춥니다. 둘 다 PR마다 CI가 확인합니다.
+pytest 없이 스크립트만 확인하려면 `node --test tests/*.test.mjs`를 실행합니다. 스크립트를 고친 뒤에는 `npx prettier@3.10.3 --write scripts tests`로 형식을 맞춥니다. `.mts` 파일의 타입은 `npm ci --prefix atlas` 뒤에 `node atlas/node_modules/typescript/bin/tsc -p .`로 검사합니다. 셋 다 PR마다 CI가 확인합니다.
 
 ## 결과에 묻기
 

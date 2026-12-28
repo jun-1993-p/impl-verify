@@ -7,7 +7,7 @@ import os from "node:os";
 import path from "node:path";
 import { after, before, describe, test } from "node:test";
 import { fileURLToPath } from "node:url";
-import { atlasDir } from "../scripts/flow.mjs";
+import { atlasDir } from "../scripts/flow.mts";
 import { wiki } from "../scripts/wiki.mjs";
 
 const here = path.dirname(fileURLToPath(import.meta.url)),
@@ -159,14 +159,14 @@ describe("코드 분석", { concurrency: 4 }, () => {
     put("web/src/store/find.js", WEB["src/store/find.js"].replace('"select "', '"select * "'));
     git("commit", "-qam", "2");
     const r = await Promise.all(
-      ["cb", "wait", "web"].map((x) => run("flow.mjs", "index", at(x), "--db", at(`${x}.db`))),
+      ["cb", "wait", "web"].map((x) => run("flow.mts", "index", at(x), "--db", at(`${x}.db`))),
     );
     for (const x of r) assert.equal(x.code, 0, x.out);
   });
   const check = async (repo, name, L) => {
     put(`${name}.json`, L);
     const r = await run(
-      "flow.mjs",
+      "flow.mts",
       "check",
       at(repo),
       "--db",

@@ -1,0 +1,18 @@
+{
+  "compilerOptions": {
+    "target": "es2024",
+    "lib": ["es2024", "esnext"],
+    "module": "nodenext",
+    "moduleResolution": "nodenext",
+    "noEmit": true,
+    "allowImportingTsExtensions": true,
+    "verbatimModuleSyntax": true,
+    "erasableSyntaxOnly": true,
+    "strict": true,
+    "skipLibCheck": true,
+    "typeRoots": ["./atlas/node_modules/@types"],
+    "types": ["node"],
+    "paths": { "web-tree-sitter": ["./atlas/node_modules/web-tree-sitter/web-tree-sitter.d.ts"] }
+  },
+  "include": ["scripts/**/*.mts"]
+}

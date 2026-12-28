@@ -2,7 +2,7 @@
 // 대상이 새 커밋으로 바뀌었을 때 logic.json의 "파일:줄" 근거를 새 줄 번호로 옮깁니다.
 // 사용법: node move-logic.mjs <대상 git 폴더> <이전 커밋> <새 커밋> <출력 폴더> <logic.json...>
 // 내용이 그대로인 줄은 번호만 옮기고, 바뀐 줄은 "다시 읽을 곳"으로 새 코드와 함께 출력합니다. 그 부분만 읽고 고치면 됩니다.
-// 새로 생긴 분기는 찾지 못합니다. flow.mjs check --missing으로 지도에 없는 조건을 확인합니다.
+// 새로 생긴 분기는 찾지 못합니다. flow.mts check --missing으로 지도에 없는 조건을 확인합니다.
 import { spawnSync } from "node:child_process";
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";

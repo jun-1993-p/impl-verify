@@ -7,7 +7,7 @@ import os from "node:os";
 import path from "node:path";
 import { after, before, describe, test } from "node:test";
 import { fileURLToPath } from "node:url";
-import { atlasDir } from "../scripts/flow.mjs";
+import { atlasDir } from "../scripts/flow.mts";
 
 const here = path.dirname(fileURLToPath(import.meta.url)),
   dir = mkdtempSync(path.join(os.tmpdir(), "spec-atlas-flow-")),
@@ -98,18 +98,18 @@ describe("코드의 흐름", { concurrency: 4 }, () => {
     );
     put("app/src/main.js", 'import { gate } from "./app.js";\nexport const start = () => gate(1);\n');
     put("app/src/app.test.js", 'import { gate, alone } from "./app.js";\ngate(1);\nalone(1);\n');
-    const r = await run("flow.mjs", "index", at("app"), "--db", at("app.db"));
+    const r = await run("flow.mts", "index", at("app"), "--db", at("app.db"));
     assert.equal(r.code, 0, r.out);
   });
   const check = async (name, L) => {
     put(`${name}.json`, L);
-    const r = await run("flow.mjs", "check", at("app"), "--db", at("app.db"), "--maps", at(`${name}.json`), "--write");
+    const r = await run("flow.mts", "check", at("app"), "--db", at("app.db"), "--maps", at(`${name}.json`), "--write");
     return { ...r, L: JSON.parse(readFileSync(at(`${name}.json`), "utf8")) };
   };
 
   for (const [f, [, want]] of Object.entries(LANGS))
     test(`${f}: 조건마다 참과 거짓일 때 가는 줄이 맞다`, async () => {
-      const r = await run("flow.mjs", "show", at("lang"), "--fn", `${f}#f`);
+      const r = await run("flow.mts", "show", at("lang"), "--fn", `${f}#f`);
       assert.equal(r.code, 0, r.out);
       const got = Object.fromEntries(
         [...r.out.matchAll(/^ {2}(\d+): (?!부름).*? {2}(\S+→.*)$/gm)].map((m) => [m[1], m[2]]),

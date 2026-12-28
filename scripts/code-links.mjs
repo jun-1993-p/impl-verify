@@ -67,7 +67,7 @@ export function codeLinks(target, graph) {
   const folders = {},
     links = {};
   let missing = 0;
-  // 호출 색인(flow.mjs index)이 있으면 import 글자 대신 실제로 부르는 횟수를 셈
+  // 호출 색인(flow.mts index)이 있으면 import 글자 대신 실제로 부르는 횟수를 셈
   if (graph) {
     for (const f of files) {
       const g = (folders[grp(f)] ??= { files: [], lines: 0 });

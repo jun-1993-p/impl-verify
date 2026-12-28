@@ -1,8 +1,27 @@
-// 값이 어디서 만들어져 어디로 가는지 따라갑니다: 변수, 인자, 반환, 객체와 클래스의 항목. flow.mjs가 불러 씁니다.
+// 값이 어디서 만들어져 어디로 가는지 따라갑니다: 변수, 인자, 반환, 객체와 클래스의 항목. flow.mts가 불러 씁니다.
 // 이것으로 (1) 값으로 넘긴 함수(콜백, 객체에 담은 함수)가 어디서 불리는지, (2) 어떤 값이 어디까지 닿는지를 압니다.
 // 문법 노드의 이름 모양으로만 읽으므로 언어마다 따로 만든 규칙이 없습니다. 이름이 어디를 가리키는지는 호출 색인(atlas)을 씁니다.
 // 한 변수에 여러 번 대입하면, 쓰는 자리에 실제로 닿는 대입만 잇습니다(reaching definitions).
 // 한계: 한 함수를 여러 곳에서 불러도 구분하지 않아 실제보다 넓게 이을 수 있음. 저장소 밖 함수의 속은 모름. 문자열로 만든 이름(리플렉션)은 따라가지 못함.
+import type {
+  Arg,
+  Atom,
+  Call,
+  Fn,
+  Link,
+  Literal,
+  Load,
+  Node,
+  Obj,
+  Place,
+  Pos,
+  Slot,
+  Source,
+  Store,
+  Values,
+  Wait,
+} from "./types.mts";
+
 const V = {
   id: /^(identifier|shorthand_property_identifier|shorthand_property_identifier_pattern|simple_identifier|variable_name|constant|instance_variable)$/,
   mem: /^(member_expression|attribute|selector_expression|field_expression|field_access|navigation_expression|member_access_expression|scoped_identifier|assignable_expression)$/,
@@ -24,47 +43,75 @@ const V = {
   skip: /comment|^(import|package|interface|type_alias|enum|ambient)|(_type|type_annotation|type_identifier|type_arguments|type_parameters|modifiers|predefined_type|accessibility_modifier)$/,
   stmt: /statement|declaration|definition|block|clause|program|module|source_file|compilation_unit|body|_item$|_list$|elements?$/,
 };
-const kids = (n) => n.namedChildren.filter((c) => c && !/comment/.test(c.type)),
-  F = (n, ...fs) => {
+const kids = (n: Pick<Node, "namedChildren">) => n.namedChildren.filter((c) => c && !/comment/.test(c.type)) as Node[],
+  F = (n: Node, ...fs: string[]): Node | null => {
     for (const f of fs) {
       const x = n.childForFieldName(f);
       if (x) return x;
     }
     return null;
   },
-  FA = (n, f) => n.childrenForFieldName(f).filter((c) => c && c.isNamed);
-const pos = (p) => [p.row + 1, p.column],
-  cmp = (a, b) => a[0] - b[0] || a[1] - b[1],
-  cut = (s, n = 60) => {
+  FA = (n: Node, f: string) => n.childrenForFieldName(f).filter((c) => c && c.isNamed) as Node[];
+const pos = (p: { row: number; column: number }): Pos => [p.row + 1, p.column],
+  cmp = (a: Pos, b: Pos) => a[0] - b[0] || a[1] - b[1],
+  cut = (s: string, n = 60) => {
     const t = s.replace(/\s+/g, " ").trim();
     return t.length > n ? `${t.slice(0, n - 1)}…` : t;
   };
-const unq = (s) => s.replace(/^[A-Za-z]{0,2}(["'`]{1,3})([\s\S]*)\1$/, "$2");
+const unq = (s: string) => s.replace(/^[A-Za-z]{0,2}(["'`]{1,3})([\s\S]*)\1$/, "$2");
+
+/** 이름이 보이는 범위. 함수마다 하나 */
+interface Scope {
+  fn: Fn;
+  up: Scope | null;
+  vars: Map<string, Var>;
+}
+interface Var {
+  name: string;
+  sc: Scope;
+  defs: Def[];
+  /** 안쪽 함수에서도 고쳐서 순서를 알 수 없음 */
+  wide: boolean;
+}
+interface Def {
+  s: number;
+  atom: Atom | null;
+  end: Pos;
+  /** 함수에 들어올 때 정해지는 값(인자) */
+  entry?: boolean;
+}
+/** 코드를 읽는 자리의 사정: 이름의 범위, this, 클래스 */
+interface Env {
+  sc: Scope;
+  self?: number;
+  cls?: number;
+  parent?: number;
+}
 
 // ctx: { files: [경로], root(f): 문법 나무, file(f): 함수와 흐름, at(f, p): 칸, rel(f): "줄:열" → 색인의 이름들, fnOf(경로, 이름, 줄), isFn }
-export function values(ctx) {
+export function values(ctx: Source): Values {
   // 자리(slot): 값이 머무는 곳. out은 다음 자리, k 0은 그 값 그대로, 1은 그 값으로 만든 다른 값
-  const S = [],
-    pts = [],
-    out = [],
-    into = [],
-    loads = [],
-    stores = [],
-    calls = [],
-    spreads = [],
-    O = [],
-    queue = [],
-    C = [],
-    lits = [],
-    STO = [],
-    LOD = [],
-    waits = [],
-    tops = new Map(),
-    keys = new Map(),
-    classes = new Map(),
-    fnObj = new Map(),
-    seenEdge = new Set();
-  const slot = (label, file, p, kind = "값") => (
+  const S: Slot[] = [],
+    pts: Set<number>[] = [],
+    out: Link[][] = [],
+    into: Link[][] = [],
+    loads: Load[][] = [],
+    stores: Store[][] = [],
+    calls: Call[][] = [],
+    spreads: number[][] = [],
+    O: Obj[] = [],
+    queue: [number, number][] = [],
+    C: Call[] = [],
+    lits: Literal[] = [],
+    STO: Store[] = [],
+    LOD: Load[] = [],
+    waits: Wait[] = [],
+    tops = new Map<string, number>(),
+    keys = new Map<string, number>(),
+    classes = new Map<string, number>(),
+    fnObj = new Map<Fn, number>(),
+    seenEdge = new Set<string>();
+  const slot = (label: string, file: string | null, p: Pos | null | undefined, kind = "값"): number => (
     S.push({ label, file, p, kind }),
     pts.push(new Set()),
     out.push([]),
@@ -75,12 +122,12 @@ export function values(ctx) {
     spreads.push([]),
     S.length - 1
   );
-  const give = (s, o) => {
+  const give = (s: number, o: number) => {
     if (s < 0 || pts[s].has(o)) return;
     pts[s].add(o);
     queue.push([s, o]);
   };
-  const edge = (a, b, k = 0) => {
+  const edge = (a: number, b: number, k = 0) => {
     if (a < 0 || b < 0 || a === b) return;
     const e = `${a}>${b}:${k}`;
     if (seenEdge.has(e)) return;
@@ -89,11 +136,11 @@ export function values(ctx) {
     into[b].push([a, k]);
     if (!k) for (const o of pts[a]) give(b, o);
   };
-  const object = (label, file, p, more = {}) => (
+  const object = (label: string, file: string, p: Pos, more: Partial<Obj> = {}): number => (
     O.push({ label, file, p, fields: new Map(), copyTo: new Set(), ...more }),
     O.length - 1
   );
-  const field = (o, n) => {
+  const field = (o: number, n: string): number => {
     const x = O[o];
     let s = x.fields.get(n);
     if (s === undefined) {
@@ -103,57 +150,57 @@ export function values(ctx) {
     }
     return s;
   };
-  const copyInto = (src, dst) => {
+  const copyInto = (src: number, dst: number) => {
     if (src === dst || O[src].copyTo.has(dst)) return;
     O[src].copyTo.add(dst);
     for (const [n, s] of [...O[src].fields]) edge(s, field(dst, n));
   };
-  const load = (o, n, r) => {
+  const load = (o: number, n: string, r: number) => {
       if (o < 0) o = slot("모르는 값", S[r]?.file, S[r]?.p);
-      const L = { o, n, r };
+      const L: Load = { o, n, r };
       LOD.push(L);
       loads[o].push(L);
       for (const x of pts[o]) doLoad(L, x);
     },
-    store = (o, n, v, at) => {
+    store = (o: number, n: string, v: number, at: Place) => {
       if (o < 0) o = slot("모르는 값", at.file, at.p);
-      const L = { o, n, v, at };
+      const L: Store = { o, n, v, at };
       STO.push(L);
       stores[o].push(L);
       for (const x of pts[o]) edge(v, field(x, n));
     };
-  const doLoad = (L, x) => {
+  const doLoad = (L: Load, x: number) => {
     edge(field(x, L.n), L.r);
     if (O[x].parent !== undefined && !L.up?.has(x)) {
-      const N = { o: O[x].parent, n: L.n, r: L.r, up: new Set([...(L.up ?? []), x]) };
+      const N: Load = { o: O[x].parent, n: L.n, r: L.r, up: new Set([...(L.up ?? []), x]) };
       loads[N.o].push(N);
       for (const y of pts[N.o]) doLoad(N, y);
     }
   };
-  const top = (f, n) => {
+  const top = (f: string, n: string) => {
       const k = `${f}#${n}`;
       if (!tops.has(k)) tops.set(k, slot(n, f, null, "변수"));
-      return tops.get(k);
+      return tops.get(k)!;
     },
-    sym = (k, n) => {
+    sym = (k: string, n: string) => {
       if (!keys.has(k)) keys.set(k, slot(n, null, null, "항목"));
-      return keys.get(k);
+      return keys.get(k)!;
     };
-  const clsOf = (f, n, p) => {
+  const clsOf = (f: string, n: string, p?: Pos) => {
     const k = `${f}#${n}`;
-    if (!classes.has(k)) classes.set(k, object(n, f, p, { cls: true }));
-    return classes.get(k);
+    if (!classes.has(k)) classes.set(k, object(n, f, p!, { cls: true }));
+    return classes.get(k)!;
   };
-  const fnO = (g) => {
+  const fnO = (g: Fn) => {
     if (!fnObj.has(g)) {
       fnObj.set(g, object(g.name, g.file, g.s, { fn: g }));
       g.ret = slot(`${g.name}의 결과`, g.file, g.s, "반환");
       g.params = [];
       g.pending = [];
     }
-    return fnObj.get(g);
+    return fnObj.get(g)!;
   };
-  const link = (c, x, a = c) => {
+  const link = (c: Call, x: number, a = c) => {
     // 부르는 곳 c가 함수나 클래스 x를 부름
     const o = O[x];
     if (c.to.has(x)) return;
@@ -163,7 +210,7 @@ export function values(ctx) {
       for (const n of ["constructor", "__init__", "new", "initialize", o.label]) {
         const s = field(x, n);
         calls[s].push({ ...c, r: -1, ctor: c, to: new Set() });
-        for (const y of pts[s]) link(calls[s].at(-1), y);
+        for (const y of pts[s]) link(calls[s].at(-1)!, y);
       }
       if (o.parent !== undefined && !o.fields.get("constructor")) {
         calls[o.parent].push({ ...c, r: -1, to: new Set() });
@@ -175,7 +222,7 @@ export function values(ctx) {
     (c.ctor ?? c).fns.add(g);
     g.pending ? g.pending.push(c) : bindArgs(c, g);
   };
-  const bindArgs = (c, g) => {
+  const bindArgs = (c: Call, g: Fn) => {
     edge(g.ret, c.r);
     c.args.forEach((x, i) => {
       const P = x.name
@@ -191,7 +238,7 @@ export function values(ctx) {
   };
   const run = () => {
     while (queue.length) {
-      const [s, x] = queue.pop();
+      const [s, x] = queue.pop()!;
       for (const [b, k] of [...out[s]]) if (!k) give(b, x);
       for (const L of [...loads[s]]) doLoad(L, x);
       for (const L of [...stores[s]]) edge(L.v, field(x, L.n));
@@ -200,30 +247,30 @@ export function values(ctx) {
     }
   };
 
-  function walkFile(file) {
-    const root = ctx.root(file),
-      R = ctx.file(file),
+  function walkFile(file: string) {
+    const root = ctx.root(file)!,
+      R = ctx.file(file)!,
       rel = ctx.rel(file),
       at = new Map(R.fns.filter((f) => !f.top).map((f) => [f.s.join(":"), f])),
-      uses = [];
-    const fnAt = (n) =>
+      uses: { v: Var; s: number; c: Env; p: Pos }[] = [];
+    const fnAt = (n: Node) =>
         at.get(pos((n.type === "function_body" ? (n.previousNamedSibling ?? n) : n).startPosition).join(":")),
-      here = (n) => pos(n.startPosition),
-      S1 = (n, kind) => slot(cut(n.text), file, here(n), kind);
+      here = (n: Node) => pos(n.startPosition),
+      S1 = (n: Node, kind?: string) => slot(cut(n.text), file, here(n), kind);
     // 이름 찾기. 함수마다 선언한 이름을 먼저 모음
-    const scope = (fn, up) => ({ fn, up, vars: new Map() }),
-      declare = (sc, name) => {
+    const scope = (fn: Fn, up: Scope | null): Scope => ({ fn, up, vars: new Map() }),
+      declare = (sc: Scope, name: string): Var => {
         if (!sc.vars.has(name)) sc.vars.set(name, { name, sc, defs: [], wide: !sc.up });
-        return sc.vars.get(name);
+        return sc.vars.get(name)!;
       };
-    const ids = (n, f) => {
+    const ids = (n: Node, f: (name: string) => void): void => {
       if (V.id.test(n.type)) return f(n.text);
       if (V.mem.test(n.type) || V.sub.test(n.type) || V.skip.test(n.type)) return;
-      if (/pair/.test(n.type)) return ids(F(n, "value") ?? kids(n).at(-1), f);
+      if (/pair/.test(n.type)) return ids(F(n, "value") ?? kids(n).at(-1)!, f);
       if (/assignment_pattern|default/.test(n.type)) return ids(F(n, "left", "name") ?? kids(n)[0], f);
       for (const c of kids(n)) if (!/literal|expression$/.test(c.type) || V.arr.test(c.type)) ids(c, f);
     };
-    const collect = (n, sc) => {
+    const collect = (n: Pick<Node, "namedChildren">, sc: Scope) => {
       for (const c of kids(n)) {
         if (ctx.isFn(c)) {
           const g = fnAt(c);
@@ -259,16 +306,16 @@ export function values(ctx) {
         collect(c, sc);
       }
     };
-    const known = (sc, n) => {
-        for (; sc; sc = sc.up) if (sc.vars.has(n)) return sc.vars.get(n);
+    const known = (sc: Scope | null, n: string): Var | null => {
+        for (; sc; sc = sc.up) if (sc.vars.has(n)) return sc.vars.get(n)!;
         return null;
       },
-      inClass = (n) => {
+      inClass = (n: Node) => {
         let p = n.parent;
         while (p && /body|block|list|decorated|class_member/.test(p.type)) p = p.parent;
         return !!p && V.cls.test(p.type);
       };
-    const define = (name, c, n, end) => {
+    const define = (name: string, c: Env, n: Node, end?: Node) => {
       const v = known(c.sc, name) ?? declare(c.sc, name),
         s = slot(name, file, here(n), "변수");
       if (v.sc !== c.sc) v.wide = true;
@@ -276,7 +323,7 @@ export function values(ctx) {
       if (!v.sc.up) edge(s, top(file, name));
       return s;
     };
-    const index = (n, s, member) => {
+    const index = (n: Node, s: number, member?: boolean) => {
       // 색인이 아는 이름이면 그 함수, 클래스, 변수로
       let hit = false;
       for (const r of rel.get(here(n).join(":")) ?? []) {
@@ -292,17 +339,17 @@ export function values(ctx) {
       if (!hit) S[s].ext = true;
       return s;
     };
-    const use = (n, c, name = n.text) => {
+    const use = (n: Node, c: Env, name = n.text) => {
       const s = slot(name, file, here(n), "이름"),
         v = known(c.sc, name);
       if (v) uses.push({ v, s, c, p: here(n) });
       else index(n, s);
       return s;
     };
-    const keyName = (k) =>
+    const keyName = (k: Node) =>
       V.str.test(k.type) ? unq(k.text) : k.type === "computed_property_name" ? "[]" : k.text.replace(/:$/, "");
     // 받는 쪽(변수, 풀어 받기, 항목)에 값을 넣음
-    function bind(p, s, c, end) {
+    function bind(p: Node, s: number, c: Env, end?: Node): void {
       const t = p.type;
       if (V.id.test(t)) return edge(s, define(p.text, c, p, end));
       if (/object_pattern|struct_pattern|dict_pattern|record_pattern/.test(t)) {
@@ -318,9 +365,9 @@ export function values(ctx) {
             continue;
           }
           const v = /pair|field_pattern/.test(x.type)
-              ? (F(x, "value", "pattern") ?? kids(x).at(-1))
+              ? (F(x, "value", "pattern") ?? kids(x).at(-1)!)
               : /assignment_pattern/.test(x.type)
-                ? F(x, "left")
+                ? F(x, "left")!
                 : x,
             k = /pair|field_pattern/.test(x.type) ? (F(x, "key", "name") ?? kids(x)[0]) : v,
             q = slot(k.text, file, here(k));
@@ -332,7 +379,7 @@ export function values(ctx) {
               ? F(v, "right")
               : null;
           if (d) edge(exAt(d, c), q);
-          bind(/assignment_pattern/.test(v.type) ? F(v, "left") : v, q, c, end);
+          bind(/assignment_pattern/.test(v.type) ? F(v, "left")! : v, q, c, end);
         }
         return;
       }
@@ -347,7 +394,7 @@ export function values(ctx) {
           for (const y of S[m].syms ?? []) edge(s, y);
           if (s < 0) s = slot("모르는 값", file, here(p));
           edge(s, m);
-          STO.at(-1).syms = S[m].syms;
+          STO.at(-1)!.syms = S[m].syms;
         }
         return;
       }
@@ -379,25 +426,25 @@ export function values(ctx) {
       const q = F(p, "pattern", "name", "left") ?? kids(p).find((x) => !V.skip.test(x.type));
       if (q && q.id !== p.id) bind(q, s, c, end);
     }
-    const parts = (n) => {
+    const parts = (n: Node): [Node, Node | undefined] => {
       const o = F(n, "object", "operand", "value", "expression", "path", "array", "argument"),
         k = F(n, "property", "attribute", "field", "name", "index", "subscript");
       if (o && k) return [o, k];
       const l = kids(n);
       return [l[0], /selector/.test(l[1]?.type ?? "") ? kids(l[1])[0] : l[1]];
     };
-    const member = (o, k, n, c, os = exAt(o, c)) => {
+    const member = (o: Node, k: Node, n: Node, c: Env, os = exAt(o, c)) => {
       const s = slot(cut(n.text), file, here(k), "항목"),
         nm = V.sub.test(n.type) && !V.str.test(k.type) ? "[]" : keyName(k);
       if (V.sub.test(n.type)) exAt(k, c);
       load(os, nm, s);
-      LOD.at(-1).read = true;
+      LOD.at(-1)!.read = true;
       index(k, s, true);
       S[s].base = os;
       S[s].key = nm;
       return s;
     };
-    const args = (n, c) =>
+    const args = (n: Node | null | undefined, c: Env): Arg[] =>
       (n ? (/argument|arguments|_list/.test(n.type) ? kids(n).filter((x) => x.type !== "selector") : [n]) : []).map(
         (a) => {
           const y = a.type === "argument" && kids(a).length ? kids(a)[0] : a;
@@ -410,9 +457,9 @@ export function values(ctx) {
           return { s: exAt(y, c) };
         },
       );
-    const invoke = (n, fs, as, c, name, at0, recv = -1) => {
+    const invoke = (n: Node, fs: number, as: Arg[], c: Env, name: string, at0: Pos, recv = -1) => {
       const r = slot(`${cut(name, 40)}(…)`, file, here(n), "결과"),
-        k = {
+        k: Call = {
           r,
           args: as,
           to: new Set(),
@@ -433,16 +480,16 @@ export function values(ctx) {
       }
       return r;
     };
-    const literal = (n, s, c) => {
+    const literal = (n: Node, s: number, c: Env) => {
       const text =
         n.type === "template_string" || kids(n).some((x) => /interpolation|substitution/.test(x.type))
           ? unq(n.text).split(/\$\{|\{|\$/)[0]
           : unq(n.text);
       S[s].text = text;
-      let role = null,
-        key = null;
+      let role: string | null = null,
+        key: string | null = null;
       for (
-        let p = n, q = n.parent, i = 0;
+        let p: Node = n, q: Node | null = n.parent, i = 0;
         q && i < 8 && !/statement$|block|declaration$/.test(q.type);
         p = q, q = q.parent, i++
       ) {
@@ -462,7 +509,7 @@ export function values(ctx) {
         }
         if (/case|arm|when/.test(q.type)) {
           role = "비교";
-          let w = q.parent;
+          let w: Node | null = q.parent;
           while (w && (!/switch|match|select/.test(w.type) || /body|block|case/.test(w.type))) w = w.parent;
           const v = w && (F(w, "value", "condition", "subject") ?? kids(w)[0]);
           key = /(\w+)\W*$/.exec(v?.text ?? "")?.[1] ?? null;
@@ -478,7 +525,7 @@ export function values(ctx) {
         }
         if (V.mem.test(q.type) && V.arr.test(p.type) && V.call.test(q.parent?.type ?? "")) {
           role = "비교";
-          key = /(\w+)\W*$/.exec(kids(F(q.parent, "arguments", "argument") ?? q)[0]?.text ?? "")?.[1] ?? null;
+          key = /(\w+)\W*$/.exec(kids(F(q.parent!, "arguments", "argument") ?? q)[0]?.text ?? "")?.[1] ?? null;
           break;
         }
         if (V.call.test(q.type)) {
@@ -493,11 +540,11 @@ export function values(ctx) {
         }
       }
       if (!key && /^pair$|keyed_element|named_argument|field_initializer/.test(n.parent?.type ?? ""))
-        key = keyName(F(n.parent, "key", "field") ?? kids(n.parent)[0]);
+        key = keyName(F(n.parent!, "key", "field") ?? kids(n.parent!)[0]);
       lits.push({ text, file, p: here(n), s, role, key, fn: c.sc.fn, cut: text !== unq(n.text) });
     };
     // Dart처럼 x .plan (1)이 형제 노드로 이어지는 문법
-    const exAt = (n, c) => {
+    const exAt = (n: Node, c: Env): number => {
       let s = ex(n, c),
         base = -1,
         name = n.text,
@@ -516,7 +563,7 @@ export function values(ctx) {
           at0 = here(k);
           const m = slot(cut(name), file, at0, "항목");
           load(s, /index/.test(x.type) ? "[]" : k.text, m);
-          LOD.at(-1).read = true;
+          LOD.at(-1)!.read = true;
           index(k, m, true);
           S[m].base = s;
           S[m].key = k.text;
@@ -525,8 +572,8 @@ export function values(ctx) {
       }
       return s;
     };
-    const many = (l, c) => l.filter((x) => x.type !== "selector").map((x) => exAt(x, c));
-    function func(n, c, own = c.self) {
+    const many = (l: Node[], c: Env) => l.filter((x) => x.type !== "selector").map((x) => exAt(x, c));
+    function func(n: Node, c: Env, own = c.self): number {
       const g = fnAt(n);
       if (!g) {
         many(kids(n), c);
@@ -535,12 +582,12 @@ export function values(ctx) {
       const o = fnO(g),
         s = slot(g.name, file, g.s, "함수"),
         sc = scope(g, c.sc),
-        d = { sc, self: own, cls: undefined };
+        d: Env = { sc, self: own, cls: undefined };
       give(s, o);
       const holder = n.type === "function_body" ? n.previousNamedSibling : n,
         sig =
           holder && !F(holder, "parameters", "parameter")
-            ? (function find(x) {
+            ? (function find(x: Node): Node | undefined {
                 return x.type.match(/parameter_list|parameters/) ? x : kids(x).map(find).find(Boolean);
               })(holder)
             : null,
@@ -564,7 +611,7 @@ export function values(ctx) {
           nm = (F(p, "pattern", "name") ?? kids(p).at(-1) ?? p).text,
           rest = /rest|splat|variadic/.test(p.type) || /^\.\.\./.test(p.text);
         if (i === 0 && /^(self|cls)$/.test(nm) && c.cls !== undefined) {
-          edge(own, q);
+          edge(own!, q);
           bind(p, q, d);
           return;
         }
@@ -598,7 +645,7 @@ export function values(ctx) {
           /block|^body|statement/.test(body.type) ||
           (body.type === "function_body" && kids(body).some((x) => /block/.test(x.type)))
         ) {
-          const b = body.type === "function_body" ? kids(body).find((x) => /block/.test(x.type)) : body;
+          const b = body.type === "function_body" ? kids(body).find((x) => /block/.test(x.type))! : body;
           many(kids(b), d);
           const l = kids(b).at(-1);
           if (
@@ -620,8 +667,8 @@ export function values(ctx) {
       for (const k of w) bindArgs(k, g);
       return s;
     }
-    const last = new Map();
-    function klass(n, c) {
+    const last = new Map<number, number>();
+    function klass(n: Node, c: Env): number {
       const nm = F(n, "name", "type"),
         name = nm?.text ?? "(이름 없는 클래스)",
         k = clsOf(file, name, here(n)),
@@ -637,14 +684,14 @@ export function values(ctx) {
       if (h) {
         const p = slot(`${name}의 부모`, file, here(h));
         O[k].parent = p;
-        const base = (x) =>
+        const base = (x: Node): void =>
           V.id.test(x.type) || /type_identifier/.test(x.type)
             ? edge(V.id.test(x.type) ? use(x, c) : index(x, slot(x.text, file, here(x))), p)
             : kids(x).forEach(base);
         base(h);
       }
-      const d = { ...c, self, cls: k, parent: O[k].parent },
-        item = (m) => {
+      const d: Env = { ...c, self, cls: k, parent: O[k].parent },
+        item = (m: Node): number | void => {
           if (ctx.isFn(m)) {
             const g = fnAt(m),
               f = func(m, d, self);
@@ -667,8 +714,8 @@ export function values(ctx) {
           }
           if (/^(expression_statement)$/.test(m.type) && V.assign.test(kids(m)[0]?.type ?? "")) {
             const a = kids(m)[0],
-              q = F(a, "right") ? exAt(F(a, "right"), d) : -1;
-            if (q >= 0) edge(q, field(k, F(a, "left").text));
+              q = F(a, "right") ? exAt(F(a, "right")!, d) : -1;
+            if (q >= 0) edge(q, field(k, F(a, "left")!.text));
             return;
           }
           if (V.skip.test(m.type) && !/_list|declaration$/.test(m.type)) return;
@@ -678,21 +725,21 @@ export function values(ctx) {
       if (b) for (const m of kids(b)) item(m);
       return s;
     }
-    const own = (k, s) => {
+    const own = (k: Node, s: number) => {
         for (const y of ctx.defs(file).get(here(k).join(":")) ?? []) edge(s, sym(y.key, y.name));
       },
-      declared = (m, g, s) => {
+      declared = (m: Node, g: Fn, s: number) => {
         const k = F(m, "name");
         if (k) own(k, s);
       };
-    function deco(n, c, go) {
-      const d = F(n, "definition") ?? kids(n).at(-1),
+    function deco(n: Node, c: Env, go: (d: Node) => number | void): number {
+      const d = F(n, "definition") ?? kids(n).at(-1)!,
         s =
           go(d) ??
           (ctx.isFn(d) && fnAt(d)
             ? (() => {
-                const q = slot(fnAt(d).name, file, here(d), "함수");
-                give(q, fnO(fnAt(d)));
+                const q = slot(fnAt(d)!.name, file, here(d), "함수");
+                give(q, fnO(fnAt(d)!));
                 return q;
               })()
             : -1);
@@ -704,12 +751,12 @@ export function values(ctx) {
         }
       return s;
     }
-    function ex(n, c) {
+    function ex(n: Node, c: Env): number {
       const s = ex0(n, c);
       last.set(n.id, s);
       return s;
     }
-    function ex0(n, c) {
+    function ex0(n: Node, c: Env): number {
       const t = n.type;
       if (V.skip.test(t) && !/^type_identifier$/.test(t)) return -1;
       if (/^(this|self|super)$/.test(t)) {
@@ -744,7 +791,7 @@ export function values(ctx) {
           nm = F(n, "name", "method"),
           f = F(n, "function", "constructor") ?? (!o && !nm ? (F(n, "type") ?? kids(n)[0]) : null),
           a = F(n, "arguments") ?? kids(n).find((x) => /argument/.test(x.type));
-        let fs,
+        let fs: number,
           recv = -1,
           at0 = here(n);
         if (f) {
@@ -802,14 +849,14 @@ export function values(ctx) {
         const o = object(cut(n.text, 40), file, here(n)),
           s = S1(n, "객체");
         give(s, o);
-        const d = { ...c, self: s },
+        const d: Env = { ...c, self: s },
           tn = F(n, "type", "name");
         if (tn && /type_identifier|identifier/.test(tn.type)) {
           const k = [...classes.keys()].find((x) => x === `${file}#${tn.text}`);
           if (k)
             O[o].parent = (() => {
               const q = slot(tn.text, file, here(tn));
-              give(q, classes.get(k));
+              give(q, classes.get(k)!);
               return q;
             })();
         }
@@ -850,7 +897,7 @@ export function values(ctx) {
             edge(q, s, 1);
             continue;
           }
-          const v = short0 ? k : (F(x, "value") ?? kids(x).at(-1)),
+          const v = short0 ? k : (F(x, "value") ?? kids(x).at(-1)!),
             q = short0 ? use(k, c) : exAt(v, d),
             nm = keyName(k);
           if (V.str.test(k.type)) exAt(k, c);
@@ -889,7 +936,7 @@ export function values(ctx) {
           kids(n).filter((x) => !V.skip.test(x.type)),
           c,
         );
-        if (/await/.test(t) && s[0] >= 0) waits.push({ s: s[0], file, p: here(n) });
+        if (/await/.test(t) && s[0] >= 0) waits.push({ s: s[0], file, p: here(n) } as Wait);
         return s[0] ?? -1;
       }
       if (V.tern.test(t) || /^(if_expression|match_expression)$/.test(t)) {
@@ -995,16 +1042,16 @@ export function values(ctx) {
     collect(root, sc);
     many(kids(root), { sc });
     // 쓰는 자리마다 실제로 닿는 대입만 이음. 안쪽 함수에서 쓰거나 고치는 변수는 언제 실행될지 몰라 모두 이음
-    const by = new Map();
+    const by = new Map<Var, typeof uses>();
     for (const u of uses) by.set(u.v, [...(by.get(u.v) ?? []), u]);
     for (const [v, us] of by) {
       const near = us.filter((u) => u.c.sc === v.sc && !v.wide && v.defs.length > 1),
         far = us.filter((u) => !near.includes(u));
       for (const u of far) for (const d of v.defs) edge(d.s, u.s);
       if (!near.length) continue;
-      const ua = near.map((u) => [u, ctx.at(file, u.p)]),
+      const ua = near.map((u) => [u, ctx.at(file, u.p)] as const),
         defAt = new Set(v.defs.filter((d) => !d.entry).map((d) => d.atom)),
-        got = new Set();
+        got = new Set<(typeof uses)[number]>();
       for (const d of v.defs) {
         const start = d.entry ? v.sc.fn.entry : d.atom;
         if (!start) {
@@ -1012,10 +1059,10 @@ export function values(ctx) {
           continue;
         }
         for (const [u, a] of ua) if (a === start && !d.entry && cmp(u.p, d.end) >= 0) (edge(d.s, u.s), got.add(u));
-        const seen = new Set(),
+        const seen = new Set<Atom>(),
           q = start.out.map((o) => o.to);
         while (q.length) {
-          const x = q.pop();
+          const x = q.pop()!;
           if (seen.has(x)) continue;
           seen.add(x);
           for (const [u, a] of ua)
@@ -1036,13 +1083,13 @@ export function values(ctx) {
   run();
   // 담아 두었다가 나중에 기다리는(await) 결과: 그 결과를 내는 함수가 끝나면 기다리던 줄로 돌아옴
   const retOf = new Map([...fnObj.keys()].map((g) => [g.ret, g])),
-    sources = (s) => {
+    sources = (s: number) => {
       const seen = new Set([s]),
         q = [s],
-        got = [];
+        got: Fn[] = [];
       for (const x of q) {
         if (retOf.has(x)) {
-          got.push(retOf.get(x));
+          got.push(retOf.get(x)!);
         }
         if (q.length < 3000) for (const [y, k] of into[x]) if (!k && !seen.has(y)) (seen.add(y), q.push(y));
       }
@@ -1052,29 +1099,29 @@ export function values(ctx) {
   const strict = new Map(C.map((c) => [c, new Set(c.fns)]));
   // 저장소 밖 함수: 속을 모르므로 넣은 값이 결과로 나온다고 보고, 여기서 새로 이어지는 것은 짐작으로만 침
   const outside = C.filter((c) => !c.fns.size && !c.to.size),
-    fnsIn = (s) =>
+    fnsIn = (s: number): Fn[] =>
       s < 0
         ? []
         : [...pts[s]].flatMap((o) =>
             O[o].fn
-              ? [O[o].fn]
+              ? [O[o].fn!]
               : O[o].cls
                 ? []
-                : [...O[o].fields.values()].flatMap((f) => [...pts[f]].map((x) => O[x].fn).filter(Boolean)),
+                : [...O[o].fields.values()].flatMap((f) => [...pts[f]].map((x) => O[x].fn!).filter(Boolean)),
           );
-  const events = new Map(C.map((c) => [c, new Set()])),
-    later = [];
-  for (const c of outside) for (const a of c.args) for (const g of fnsIn(a.s)) events.get(c).add(g);
+  const events = new Map(C.map((c) => [c, new Set<Fn>()])),
+    later: Values["later"] = [];
+  for (const c of outside) for (const a of c.args) for (const g of fnsIn(a.s)) events.get(c)!.add(g);
   for (const L of STO)
     if (!pts[L.o].size && !(L.syms ?? []).length)
-      for (const o of pts[L.v]) if (O[o].fn) later.push({ file: L.at.file, p: L.at.p, fn: O[o].fn });
+      for (const o of pts[L.v]) if (O[o].fn) later.push({ file: L.at.file, p: L.at.p, fn: O[o].fn! });
   for (const c of outside) {
     edge(c.recv, c.r);
     for (const a of c.args) {
       edge(a.s, c.r);
       edge(a.s, c.recv, 1);
     }
-    for (const g of events.get(c)) {
+    for (const g of events.get(c)!) {
       edge(g.ret, c.r);
       for (const p of g.params ?? []) {
         edge(c.recv, p.s);
@@ -1088,31 +1135,39 @@ export function values(ctx) {
     if (!pts[L.o].size || [...pts[L.o]].some((o) => O[o].rest)) edge(L.o, L.r, 1);
   }
   const maybe = new Map(
-    outside.map((c) => [c, new Set(c.args.flatMap((a) => fnsIn(a.s)).filter((g) => !events.get(c).has(g)))]),
+    outside.map((c) => [c, new Set(c.args.flatMap((a) => fnsIn(a.s)).filter((g) => !events.get(c)!.has(g)))]),
   ); // 밖을 거친 값에서 새로 나온 콜백은 짐작
   for (const w of waits) w.fns = new Set(sources(w.s));
-  const thens = [];
+  const thens: Values["thens"] = [];
   for (const c of outside)
-    if (c.recv >= 0 && events.get(c).size)
-      for (const g of sources(c.recv)) for (const h of events.get(c)) if (h !== g) thens.push([g, h]);
+    if (c.recv >= 0 && events.get(c)!.size)
+      for (const g of sources(c.recv)) for (const h of events.get(c)!) if (h !== g) thens.push([g, h]);
   return { waits, thens, S, O, C, lits, out, into, pts, strict, events, maybe, later, LOD, STO };
 }
 
 // 자리 a에서 값이 닿는 모든 자리와, 거기까지의 길. back이면 거꾸로(어디서 왔는지). stop이 참인 자리에서는 더 가지 않음
-export function reach(V, from, { back = false, stop = null, max = 4000 } = {}) {
+export function reach(
+  V: Pick<Values, "into" | "out">,
+  from: number[],
+  {
+    back = false,
+    stop = null,
+    max = 4000,
+  }: { back?: boolean; stop?: ((s: number) => unknown) | null; max?: number } = {},
+) {
   const E = back ? V.into : V.out,
-    prev = new Map(from.map((s) => [s, null])),
+    prev = new Map<number, Link | null>(from.map((s) => [s, null])),
     q = [...from];
   for (let i = 0; i < q.length && prev.size < max; i++) {
     if (i >= from.length && stop?.(q[i])) continue;
     for (const [b, k] of E[q[i]]) if (!prev.has(b)) (prev.set(b, [q[i], k]), q.push(b));
   }
   return {
-    has: (s) => prev.has(s),
+    has: (s: number) => prev.has(s),
     all: prev,
-    path: (s) => {
-      const p = [];
-      for (let x = s; x !== undefined && x !== null; x = prev.get(x)?.[0]) p.push(x);
+    path: (s: number) => {
+      const p: number[] = [];
+      for (let x: number | null | undefined = s; x !== undefined && x !== null; x = prev.get(x)?.[0]) p.push(x);
       return back ? p : p.reverse();
     },
   };

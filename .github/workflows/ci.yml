@@ -27,6 +27,19 @@ jobs:
       - name: 시험
         run: node --test "tests/*.test.mjs"
 
+  # 타입 검사기는 atlas의 개발용 부품을 같이 써요
+  types:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: atlas/package-lock.json
+      - run: npm ci --prefix atlas
+      - run: node atlas/node_modules/typescript/bin/tsc -p .
+
   atlas:
     defaults:
       run:
