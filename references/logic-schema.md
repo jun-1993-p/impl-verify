@@ -30,7 +30,10 @@
 | `headline` | 이 시스템이 하는 일 한 문장. 결과 화면의 제목 |
 | `phases[].say` | 그 단계에서 일어나는 일 한 문장. 처음 보는 사람이 읽을 말로 씀 |
 | `phases[].aside` | 선택. 제출 준비처럼 시스템의 흐름이 아닌 단계면 `true`. 큰 흐름에서 빠지고 지도에는 남음 |
-| 맨 위 `areas`, `folders` | 선택. 코드 연결에 붙일 한글 설명. `{"shop": "가게 화면"}`, `{"shop/cart": "장바구니"}`. `folders`에 없으면 그 폴더를 근거로 쓴 작업의 제목을 씀 |
+| 맨 위 `folders` | 폴더마다 하는 일 한 줄. `{"shop/cart": "장바구니"}`. 이름은 `start`의 [코드 훑기]에 나온 그대로. 화면과 위키에 쓰임. `tools`가 아닌 폴더는 모두 적음 |
+| 맨 위 `areas` | 선택. 맨 앞 폴더의 한글 설명. `{"shop": "가게 화면"}` |
+| 맨 위 `tools` | 선택. 제품이 아닌 폴더의 경로. `["scripts", "src/testing"]`. API, 신호, 보안 분석에서 빠짐 |
+| 맨 위 `omit` | 지도에 칸이 없는 폴더와 그 이유. `{"shop/admin": "이번 범위가 아님"}`. `{"shop": …}`이면 그 아래 전부. 화면의 "확인할 곳"에 이유가 나옴 |
 | `lanes` | 실행 위치나 책임 주체. 왼쪽부터 순서대로. 3–5개 |
 | `phases` | 큰 흐름의 순서. 위에서 아래로. 3–7개 |
 | 노드 `kind` | `start`, `process`, `decision`(판단), `stop`(중단), `end`(정상 종료), `external`(외부 시스템) |
@@ -45,7 +48,8 @@
 | 선 `kind` | `main`, `yes`(통과), `no`(막힘·다른 길), `back`(되돌아감), `side`(별도 경로) |
 | 선 `only` | `basis`가 `both`일 때만. `spec`(명세에만 있음) 또는 `code`(코드에만 있음). 붉은 표시로 그림 |
 | 선 `when` | 판단에서 나가는 선에 적음. `"src/a.ts:13 참"`. 어느 조건의 어느 답인지. 답은 `flow.mjs show`에 나온 그대로(참, 거짓, 값 X, 그 밖). 그 줄이 앞 칸의 `evidence`에 있어야 함 |
-| 선 `proof`, `guess`, `inferred` | `flow.mjs check --write`가 적음. 손으로 적지 않음. `proof`는 코드에서 찾은 길, `guess`는 함수 이름으로 짐작한 길, `inferred`는 길을 찾지 못해 점선으로 그릴 선 |
+| 선 `carries` | 선택. 뒤 칸까지 전해져야 하는 값. `"src/a.ts:12 consent"`(그 줄에 적힌 이름 그대로). 값이 뒤 칸의 근거 줄에 닿지 않으면 문제로 나옴 |
+| 선 `proof`, `guess`, `inferred`, `event`, `carried` | `flow.mjs check --write`가 적음. 손으로 적지 않음. `proof`는 코드에서 찾은 길, `guess`는 함수 이름으로 짐작한 길, `inferred`는 길을 찾지 못해 점선으로 그릴 선, `event`는 누르기나 응답 같은 사건을 거치는 선, `carried`는 값이 지나간 줄 |
 
 ## 근거 형식
 
@@ -65,7 +69,8 @@
 - 조건과 결과가 한 줄에 있으면(`if (x) return y`) 두 칸에 같은 줄을 적어도 됩니다. 판단 칸은 조건, 다른 칸은 결과로 읽습니다.
 - 두 칸의 근거가 완전히 같으면 문제로 나옵니다. 결과가 나오는 줄로 나눕니다. `조건 ? A : B`처럼 두 결과가 한 줄에 있으면 들어오는 선의 `when`으로 구분합니다.
 - 시험에서만 쓰는 함수는 쓸 수 없습니다. 실제로 불리는 함수를 찾습니다. 라이브러리의 공개 함수처럼 저장소 밖에서 부르는 것이 분명하면 지도 맨 위에 `"external": {"src/a.py#total": "이유"}`를 적습니다.
-- 길을 찾지 못한 선은, 직접 읽고 맞다고 확인했을 때만 남깁니다. `evidence`에 지나는 줄을 순서대로 적습니다. 화면에 "읽고 이은 줄"로 나옵니다.
+- 길을 찾지 못한 선은, 직접 읽고 맞다고 확인했을 때만 남깁니다. `evidence`에 지나는 줄을 순서대로 적습니다. 검사는 그 줄들을 한 구간씩 이어 보고, 모두 이어지면 증명된 선으로 바꿉니다. 이어지지 않는 구간이 있으면 어디인지 알려 주고, 화면에는 "읽고 이은 줄"로 나옵니다.
+- 함수를 세 번 넘게 건너야 닿는 길은 우연히 이어졌을 수 있어 그대로 인정하지 않습니다("길이 멂"). 지나는 줄을 적으면 구간마다 확인합니다.
 - "증명됨"은 길이 있다는 뜻입니다. 실제 값으로 그 길을 지난다는 뜻은 아닙니다.
 
 ## 안쪽 지도
@@ -77,11 +82,11 @@
 - 전체 지도와 연결은 `maps.json`에 적습니다. 경로는 그 파일 기준입니다.
 
 ```json
-{ "view": "system.html", "flow": "flow.db", "out": "map.html", "overview": "logic.json", "inside": { "approve": "in-approve.json" },
+{ "view": "system.html", "flow": "flow.db", "graph": "graph.json", "out": "map.html", "overview": "logic.json", "inside": { "approve": "in-approve.json" },
   "target": "<대상 폴더>", "docs": "<명세 폴더>", "spec": "spec", "coverage": "coverage.json", "verdicts": "verdicts.json", "ids": ["K01"] }
 ```
 
-`all.mjs finish`가 이 파일을 씁니다. `inside`의 이름은 전체 지도의 노드 `id`이고, 안쪽 지도 파일 이름은 `in-<노드 id>.json`입니다. `flow`가 있으면 코드 연결을 import가 아니라 실제 호출로 셉니다. `out`과 `overview` 말고는 생략할 수 있습니다. `view`를 생략하면 `system.html`입니다.
+`all.mjs finish`가 이 파일을 씁니다. `inside`의 이름은 전체 지도의 노드 `id`이고, 안쪽 지도 파일 이름은 `in-<노드 id>.json`입니다. `graph`(graph.mjs의 결과)가 있으면 코드 탐색을 함수까지 펼칩니다. 없으면 폴더 사이만 `flow`(실제 호출)나 import로 잇습니다. `impact`는 변경 영향 파일입니다. `out`과 `overview` 말고는 생략할 수 있습니다. `view`를 생략하면 `system.html`입니다.
 
 ## 무엇을 읽고 채우나
 

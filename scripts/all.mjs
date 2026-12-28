@@ -1,10 +1,10 @@
 #!/usr/bin/env node
 // 스킬 전체를 두 번의 명령으로 끝냅니다. 사이에 사람(에이전트)이 읽고 정하는 일만 남습니다.
 //   node all.mjs start  <대상 경로|GitHub 주소> --work <작업 폴더> [--spec <명세 폴더>] [--ids "D01-D17,R05"] [--test "<시험 명령 또는 glob>"] [--here]
-//     대상의 최신 등록 커밋과 위키 준비 → 의존성 → 명세 추출 → (동시에) 호출 색인, 언급 세기, 시험 → 시나리오 대응 → 가짜 찾기 → 판정 초안 → 할 일 출력
+//     대상의 최신 등록 커밋과 위키 준비 → 의존성 → 명세 추출 → (동시에) 호출 색인, 언급 세기, 시험 → 코드 훑기(폴더와 시작점), 앞선 결과가 있으면 변경 영향 → 시나리오 대응 → 가짜 찾기 → 판정 초안 → 할 일 출력
 //     로컬 폴더라도 origin이 있으면 원격의 최신 커밋을 따로 받아 씁니다. 원본 폴더는 건드리지 않습니다. --here면 그 폴더를 그대로 씁니다.
 //   node all.mjs finish <작업 폴더> [--out <결과 폴더>]
-//     빠진 것이 있으면 목록을 내고 멈춥니다. 다 있으면: 명세 입력 직접 비교 → 판정·가짜 검사 → 지도 선 검사 → 지도와 화면 → 보고서 검사 → 결과 복사
+//     빠진 것이 있으면 목록을 내고 멈춥니다. 다 있으면: 명세 입력 직접 비교 → 판정·가짜 검사 → (동시에) 지도 선 검사, 코드 분석(지도에서 빠진 폴더, 값의 출처, API, 신호, 보안) → 지도, 화면, 위키 → 보고서 검사 → 결과 복사
 // 건너뛴 단계는 모두 화면과 state.json에 남습니다. 조용히 넘어가지 않습니다.
 import { spawn, spawnSync } from "node:child_process";
 import { copyFileSync, existsSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
@@ -66,6 +66,12 @@ if (mode === "start") {
     test ? run("run-tests.mjs", root, ...(isCmd ? ["--cmd", test, ...(/^mvn/.test(test) ? ["--junit", "**/target/surefire-reports/*.xml"] : [])] : [test]), "--out", w("tests.json")).then((r) => { const t = existsSync(w("tests.json")) ? json(w("tests.json")) : {}; note("시험", r, `${t.summary ? `통과 ${t.summary.pass}, 실패 ${t.summary.fail}, 건너뜀 ${t.summary.skipped}` : `실행 실패: ${t.error ?? ""}`}\n${r.err}`); }) : skip("시험", "시험 명령을 찾지 못함. --test로 줄 것"),
   ]);
   if (idx.code) die("호출 색인에 실패해 선을 검사할 수 없음. 위 오류를 고친 뒤 다시 실행할 것");
+  { const r = await run("graph.mjs", "analyze", root, "--db", w("flow.db"), "--out", w("graph.json")); note("코드 훑기", r, cut(r.all, 80)); if (r.code) die("코드 분석에 실패함"); }
+  // 앞선 결과의 커밋과 다르면 무엇을 다시 볼지 코드에서 계산. 앞선 지도와 판정의 줄 번호는 그 커밋 기준
+  if (before?.commit && before.commit !== commit) {
+    rmSync(w("impact.json"), { force: true }); if (cloned) spawnSync("git", ["-C", root, "fetch", "--quiet", "--depth", "1", "origin", before.commit]); const old = ["logic.json", ...readdirSync(W).filter((x) => /^in-.+\.json$/.test(x))].filter((x) => existsSync(w(x))).map(w);
+    if (git("-C", root, "cat-file", "-t", before.commit) !== "commit") skip("변경 영향", `앞선 커밋 ${before.commit.slice(0, 7)}를 받을 수 없음. 판정과 지도를 모두 다시 볼 것`); else note("변경 영향", await run("graph.mjs", "impact", root, "--db", w("flow.db"), "--base", before.commit, "--out", w("impact.json"), ...(old.length ? ["--maps", old.join(",")] : []), ...(existsSync(w("verdicts.json")) ? ["--verdicts", w("verdicts.json")] : [])));
+  }
   if (ids.length) {
     const mp = await run("map-scenarios.mjs", root, w("spec"), ...(existsSync(w("tests.json")) ? ["--tests", w("tests.json")] : []), "--out", w("coverage.json")), cv = existsSync(w("coverage.json")) ? Object.values(json(w("coverage.json"))) : []; note("시나리오 대응", mp, mp.all || `이름으로 맞은 시나리오 ${cv.reduce((n, x) => n + (x.covered ?? 0), 0)}/${cv.reduce((n, x) => n + (x.total ?? 0), 0)}`);
     note("가짜 찾기", await run("detect-injection.mjs", root, testGlob, "--out", w("injection.json")));
@@ -79,7 +85,7 @@ if (mode === "start") {
     say(`1. links.json: 작업마다 맡은 함수. {"D01":"src/a.ts#fn"}. 못 넣는 작업은 skip.json에 {"D03":"이유"}   대상 작업: ${js.map((x) => x.id).join(", ")}`);
     say("2. verdicts.json: verdicts-draft.json에서 시작해 코드를 읽고 정함. 차이는 diff {spec, code, fact}까지");
   }
-  say(`3. logic.json(전체 지도, basis는 code)과 in-<칸 id>.json(안쪽 지도 2개 이상). 뼈대: node flow.mjs show "${root}" --db "${w("flow.db")}" --fn 파일#함수`);
+  say(`3. logic.json(전체 지도, basis는 code)과 in-<칸 id>.json(안쪽 지도 2개 이상). 뼈대: node flow.mjs show "${root}" --db "${w("flow.db")}" --fn 파일#함수\n   logic.json에는 folders(폴더마다 하는 일 한 줄), tools(시험·배포 도구 폴더), omit(지도에 안 넣는 폴더와 이유)도 적음. 위의 [코드 훑기]에 나온 폴더가 모두 셋 중 하나나 칸의 근거에 있어야 함`);
   say(`4. report.md: references/report-template.md 순서${notice ? `. 제목 바로 아래에 명세 출처를 그대로 적음: "${notice}"` : ""}`);
   say(`끝으로: node "${path.join(here, "all.mjs")}" finish "${W}"`);
 } else {
@@ -108,10 +114,10 @@ if (mode === "start") {
 
   // 3. 지도: 선 검사가 먼저. 증명한 선에는 길을, 못 한 선에는 추정 표시를 적음
   for (const f of ["logic.json", ...inner.map((x) => x[1])]) { const L = json(w(f)); if (S.commit) { L.commit = S.commit.slice(0, 7); save(w(f), L); } }
-  const fl = await run("flow.mjs", "check", R, "--db", w("flow.db"), "--maps", ["logic.json", ...inner.map((x) => x[1])].map(w).join(","), "--write", "--missing"); writeFileSync(w("flow-check.txt"), `${fl.all}\n`);
-  say(`[지도 선 검사] ${fl.all.split("\n").filter((l) => /^\S+\.json: 선|^문제|^주의|^선 검사/.test(l)).join("\n  ")}\n  자세한 결과: ${w("flow-check.txt")}`); if (fl.code) bad.push("지도 선 검사");
-  save(w("maps.json"), { view: "system.html", out: "map.html", overview: "logic.json", inside: Object.fromEntries(inner), target: R, flow: "flow.db", ...(S.specDir ? { docs: S.specDir } : {}), ...(spec ? { spec: "spec", coverage: "coverage.json", verdicts: "verdicts.json" } : {}), ...(S.noJson.length ? { ids: S.noJson } : {}) });
-  if (!fl.code) step("지도와 화면", await run("make-maps.mjs", w("maps.json")), 60);
+  const files = ["logic.json", ...inner.map((x) => x[1])].map(w).join(","), [fl, gr] = await Promise.all([run("flow.mjs", "check", R, "--db", w("flow.db"), "--maps", files, "--write", "--missing"), run("graph.mjs", "analyze", R, "--db", w("flow.db"), "--out", w("graph.json"), "--maps", files, ...(spec ? ["--verdicts", w("verdicts.json")] : []))]); writeFileSync(w("flow-check.txt"), `${fl.all}\n`);
+  say(`[지도 선 검사] ${fl.all.split("\n").filter((l) => /^\S+\.json: 선|^문제|^주의|^선 검사/.test(l)).join("\n  ")}\n  자세한 결과: ${w("flow-check.txt")}`); if (fl.code) bad.push("지도 선 검사"); step("코드 분석", gr, 90);
+  save(w("maps.json"), { view: "system.html", out: "map.html", overview: "logic.json", inside: Object.fromEntries(inner), target: R, flow: "flow.db", graph: "graph.json", ...(existsSync(w("impact.json")) ? { impact: "impact.json" } : {}), ...(S.specDir ? { docs: S.specDir } : {}), ...(spec ? { spec: "spec", coverage: "coverage.json", verdicts: "verdicts.json" } : {}), ...(S.noJson.length ? { ids: S.noJson } : {}) });
+  if (!fl.code && !gr.code) step("지도와 화면", await run("make-maps.mjs", w("maps.json")), 60);
 
   // 4. 보고서가 판정 파일과 같은지
   let report = readFileSync(w("report.md"), "utf8"); const E = [];
@@ -126,9 +132,11 @@ if (mode === "start") {
   if (bad.length) die(`\n끝나지 않음. 고칠 것: ${[...new Set(bad)].join(", ")}`);
 
   // 5. 결과 복사. 지도 자리에는 위치와 선 검사 결과를 적음
-  const out = path.resolve(opt("--out") ?? path.join(os.homedir(), "impl-verify-results", `${S.name}${S.commit ? `-${S.commit.slice(0, 7)}` : ""}`)), count = ["logic.json", ...inner.map((x) => x[1])].map((f) => json(w(f)).edges).flat(), ok = count.filter((e) => e.proof).length, soft = count.filter((e) => e.inferred).length;
-  mkdirSync(out, { recursive: true }); report = report.replace("{{로직 지도}}", () => `로직 지도는 같은 폴더의 \`system.html\`에 있습니다. 전체 지도와 안쪽 지도 ${inner.length}개의 선 ${count.length}개 중 ${ok}개는 코드에서 이어지는 길을 찾았고, ${soft}개는 찾지 못해 점선으로 그렸습니다.`); writeFileSync(path.join(out, "report.md"), report);
+  const out = path.resolve(opt("--out") ?? path.join(os.homedir(), "impl-verify-results", `${S.name}${S.commit ? `-${S.commit.slice(0, 7)}` : ""}`)), count = ["logic.json", ...inner.map((x) => x[1])].map((f) => json(w(f)).edges).flat(), ok = count.filter((e) => e.proof).length, soft = count.filter((e) => e.inferred).length, wait = count.filter((e) => e.event).length;
+  mkdirSync(out, { recursive: true }); report = report.replace("{{로직 지도}}", () => `로직 지도는 같은 폴더의 \`system.html\`에 있습니다. 전체 지도와 안쪽 지도 ${inner.length}개의 선 ${count.length}개 중 ${ok}개는 코드에서 이어지는 길을 찾았습니다${wait ? `(그중 ${wait}개는 누르기나 응답 같은 사건을 거침)` : ""}.${soft ? ` ${soft}개는 찾지 못해 점선으로 그렸습니다.` : ""} 같은 내용의 위키는 \`wiki/README.md\`부터 읽을 수 있습니다.`); writeFileSync(path.join(out, "report.md"), report);
   for (const f of ["system.html", "map.png", "verdicts.json", "flow-check.txt", "logic.json", ...inner.map((x) => x[1])]) if (existsSync(w(f))) copyFileSync(w(f), path.join(out, f));
+  // 위키: 앞서 만든 쪽만 바꿈
+  const wk = path.join(out, "wiki"), had = path.join(wk, ".pages"); mkdirSync(wk, { recursive: true }); if (existsSync(had)) for (const f of json(had)) rmSync(path.join(wk, f), { force: true }); for (const f of [...json(w("wiki/.pages")), ".pages"]) copyFileSync(w(`wiki/${f}`), path.join(wk, f));
   for (const x of S.skipped) say(`건너뛴 단계: ${x.name} (${x.why})`);
-  say(`\n모두 끝남: ${out}\n선 ${count.length}개: 증명 ${ok}, 점선 ${soft}`);
+  say(`\n모두 끝남: ${out}\n선 ${count.length}개: 증명 ${ok}(사건을 거침 ${wait}), 점선 ${soft}`);
 }
