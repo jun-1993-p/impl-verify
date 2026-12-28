@@ -190,7 +190,7 @@ node scripts/ask.mjs cypher "MATCH (a:Function)-[:CALLS]->(b) RETURN b.name, cou
 node scripts/ask.mjs serve     # 화면에서도 뜻으로 찾기. 이 컴퓨터에서만 열리는 주소가 나옴
 ```
 
-- 화면의 "묻기" 탭에서도 됩니다. 파일을 바로 열면 글자 찾기와 Cypher가 되고, 뜻으로 찾기는 `serve`로 열어야 됩니다.
+- 화면의 "묻기" 탭에서도 됩니다. 칸 하나에 평소 말이나 Cypher를 쓰면 알아서 가려 실행합니다. 파일을 바로 열면 글자 찾기와 Cypher가 되고, 뜻으로 찾기는 `serve`로 열어야 됩니다.
 - Cypher는 읽기만 됩니다. `MATCH`, `OPTIONAL MATCH`, `WHERE`, `WITH`, `UNWIND`, `RETURN`, 집계, `*1..3`, `shortestPath`를 씁니다. `UNION`, `CALL`, `EXISTS {}`는 안 됩니다.
 - 함수 1,842개인 저장소에서, 정답을 먼저 정해 둔 질문 20개로 쟀습니다. 맞는 코드가 10위 안에 든 것은 글자만 9개, 글자와 뜻을 합치면 14개였습니다. 못 찾는 질문도 있으니 다른 말로도 찾아 보세요.
 

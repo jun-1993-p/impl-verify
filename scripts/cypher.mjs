@@ -10,6 +10,12 @@ const isNode = (v) => !!v && Array.isArray(v.labels),
   isRel = (v) => !!v && typeof v === "object" && "type" in v && "a" in v && "b" in v,
   isPath = (v) => !!v?.path;
 
+// 입력칸 하나로 받으려고 Cypher와 평소 말을 가름. "match user name" 같은 영어 문장은 말로 봄
+export const isQuery = (text) =>
+  /^(?:(?:optional\s+)?match\s*(?:[\p{L}_][\p{L}\p{N}_]*\s*=\s*)?(?:\w+\s*)?\(|unwind\s[\s\S]+\sas\s|with\s[\s\S]+\s(?:match|return)\s|(?:create|merge)\s*\(|call\s*(?:\{|[\w.]+\s*\())/iu.test(
+    text.replace(/^(?:\s+|\/\/[^\n]*(?:\n|$)|\/\*[\s\S]*?\*\/)+/, ""),
+  );
+
 // ── 읽기
 function parse(text) {
   const re =

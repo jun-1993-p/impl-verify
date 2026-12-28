@@ -624,8 +624,7 @@
         overflow-wrap: anywhere;
         margin: 2px 0 10px !important;
       }
-      .ask textarea,
-      .ask input {
+      .ask textarea {
         width: 100%;
         border: 1px solid var(--line);
         background: var(--bg);
@@ -635,11 +634,15 @@
         margin-top: 14px;
       }
       .ask textarea {
+        font: inherit;
+        resize: none;
+        overflow: hidden;
+      }
+      .ask textarea.mono {
         font:
           14px/1.5 Consolas,
           ui-monospace,
           monospace;
-        resize: vertical;
       }
       .ask form {
         display: flex;
@@ -669,7 +672,7 @@
       .ask td .box {
         margin: 1px 0;
       }
-      .ask .seg [aria-pressed="true"] {
+      .ask .exs [aria-pressed="true"] {
         background: var(--tint);
         color: var(--route);
       }
@@ -1580,22 +1583,25 @@
       const EX = [
         [
           "많이 불리는 함수",
-          "MATCH (a:Function)-[:CALLS]->(b:Function)\nWHERE NOT b.tool\nRETURN b, count(DISTINCT a) AS 부르는_곳\nORDER BY 부르는_곳 DESC LIMIT 10",
+          "MATCH (a:Function)-[:CALLS]->(b:Function)\nWHERE NOT b.tool\nRETURN b AS 함수, count(DISTINCT a) AS 부르는_곳\nORDER BY 부르는_곳 DESC LIMIT 10",
         ],
         [
           "아무도 부르지 않는 함수",
-          "MATCH (f:Function)\nWHERE NOT (f)<-[:CALLS]-() AND NOT f.tool\nRETURN f, f.lines ORDER BY f.lines DESC LIMIT 20",
+          "MATCH (f:Function)\nWHERE NOT (f)<-[:CALLS]-() AND NOT f.tool\nRETURN f AS 함수, f.lines AS 줄_수 ORDER BY 줄_수 DESC LIMIT 20",
         ],
         [
           "차이가 난 작업의 코드",
-          "MATCH (t:Task {verdict:'차이'})-[:CODE]->(f:Function)\nRETURN t.id, t.name, collect(f) AS 함수 ORDER BY t.id",
+          "MATCH (t:Task {verdict:'차이'})-[:CODE]->(f:Function)\nRETURN t.id AS 작업, t.name AS 이름, collect(f) AS 함수 ORDER BY 작업",
         ],
-        ["서로 쓰는 폴더", "MATCH (a:Folder)-[:USES]->(b:Folder)-[:USES]->(a)\nWHERE a.name < b.name\nRETURN a, b"],
+        [
+          "서로 쓰는 폴더",
+          "MATCH (a:Folder)-[:USES]->(b:Folder)-[:USES]->(a)\nWHERE a.name < b.name\nRETURN a AS 폴더, b AS 상대_폴더",
+        ],
         [
           "조건이 많은 함수",
-          "MATCH (f:Function) WHERE NOT f.tool\nRETURN f, f.conditions ORDER BY f.conditions DESC LIMIT 10",
+          "MATCH (f:Function) WHERE NOT f.tool\nRETURN f AS 함수, f.conditions AS 조건_수 ORDER BY 조건_수 DESC LIMIT 10",
         ],
-        ["지도의 칸", "MATCH (n:칸)\nRETURN n LIMIT 20"],
+        ["지도의 칸", "MATCH (n:칸)\nRETURN n AS 칸 LIMIT 20"],
         // 이 결과에 없는 것을 묻는 보기는 뺌
       ].filter(
         ([, x]) =>
@@ -1606,13 +1612,40 @@
       function askPage(k) {
         if (k === "ask") k = past;
         else past = k;
-        const c = k.startsWith("c:"),
-          q = k.length > 1 && k[1] === ":" ? k.slice(2) : "",
-          seg = `<span class="seg" role="group" aria-label="묻는 방법"><button data-go="q:" aria-pressed="${!c}">말로 찾기</button><button data-go="c:" aria-pressed="${c}">Cypher 질의</button></span>`;
-        cv.innerHTML = `<div class="doc ask">${seg}${c ? `<textarea id="cq" rows="5" spellcheck="false" aria-label="Cypher 질의">${h(q || EX[0][1])}</textarea><div class="exs"><button class="b" id="crun">실행 (Ctrl+Enter)</button><span class="soft">보기:</span>${EX.map(([t, x]) => `<button class="box" data-go="${h("c:" + x)}">${t}</button>`).join("")}</div><details class="cd"><summary>쓸 수 있는 이름표와 관계</summary><div class="tb"><table><tbody>${FD.SCHEMA.nodes.map(([a, b, p]) => `<tr><td><code>${a}</code> ${b}</td><td>${p}</td></tr>`).join("")}${FD.SCHEMA.rels.map(([a, b]) => `<tr><td><code>${a}</code></td><td>${b}</td></tr>`).join("")}</tbody></table></div></details>` : `<form id="af"><input id="aq" type="search" value="${h(q)}" placeholder="예: 동의를 거둬들이는 곳" aria-label="말로 찾기" autocomplete="off"><button class="b">찾기</button></form><p class="soft">${live ? "글자와 뜻으로 찾습니다. 질문은 이 컴퓨터 밖으로 나가지 않습니다." : V.mean ? "지금은 글자로만 찾습니다. 뜻으로도 찾으려면 <code>node scripts/ask.mjs serve</code>가 알려 주는 주소로 여세요." : "글자로 찾습니다. 이름, 설명, 코드 안의 글까지 봅니다."}</p>`}<div id="ans"></div></div>`;
-        if (q) c ? runC(q) : runQ(q);
-        else $(c ? "cq" : "aq").focus({ preventScroll: true });
+        // 칸 하나로 받음. 보기의 이름이면 그 질의를, Cypher면 그대로 실행하고, 나머지는 말로 찾음
+        const q = k.length > 1 && k[1] === ":" ? k.slice(2) : "",
+          ex = EX.find(([t]) => t === q.trim()),
+          cy = ex?.[1] ?? (q && (k[0] === "c" || CY.isQuery(q)) ? q : null),
+          how = live
+            ? "글자와 뜻으로 찾습니다. 질문은 이 컴퓨터 밖으로 나가지 않습니다."
+            : V.mean
+              ? "지금은 글자로만 찾습니다. 뜻으로도 찾으려면 <code>node scripts/ask.mjs serve</code>가 알려 주는 주소로 여세요."
+              : "글자로 찾습니다. 이름, 설명, 코드 안의 글까지 봅니다.",
+          names = FD.SCHEMA.nodes.map(([a, b, p]) => `<tr><td><code>${a}</code> ${b}</td><td>${p}</td></tr>`).join(""),
+          rels = FD.SCHEMA.rels.map(([a, b]) => `<tr><td><code>${a}</code></td><td>${b}</td></tr>`).join("");
+        const typing = document.activeElement?.id === "aq";
+        cv.innerHTML = `<div class="doc ask">
+          <form id="af"><textarea id="aq" rows="${Math.min(10, q.split("\n").length)}" ${cy && !ex ? 'class="mono"' : ""} spellcheck="false" placeholder="예: 동의를 거둬들이는 곳" aria-label="찾을 말이나 Cypher 질의">${h(q)}</textarea><button class="b">찾기</button></form>
+          <div class="exs"><span class="soft">바로 보기:</span>${EX.map(([t]) => `<button class="box" data-go="${h("q:" + t)}" aria-pressed="${t === ex?.[0]}">${t}</button>`).join("")}</div>
+          ${cy ? "" : `<p class="soft">${how}</p>`}
+          <div id="ans"></div>
+          ${ex ? `<details class="cd"><summary>실행한 질의</summary><pre>${h(cy)}</pre></details>` : ""}
+          <details class="cd"><summary>Cypher로 직접 묻기</summary><p class="soft">위 칸에 <code>MATCH (f:Function) RETURN f LIMIT 5</code>처럼 쓰면 질의로 실행합니다. 쓸 수 있는 이름은 아래와 같습니다.</p><div class="tb"><table><tbody>${names}${rels}</tbody></table></div></details>
+        </div>`;
+        grow();
+        if (cy) runC(cy);
+        else if (q.trim()) runQ(q);
+        if (typing || !q.trim()) {
+          $("aq").focus({ preventScroll: true });
+          $("aq").setSelectionRange(q.length, q.length);
+        }
       }
+      // 여러 줄을 붙여 넣으면 칸이 늘어남
+      const grow = () => {
+        const t = $("aq");
+        t.style.height = "auto";
+        t.style.height = t.scrollHeight + 2 + "px";
+      };
       async function runQ(q) {
         const me = ++turn,
           I = index();
@@ -1677,23 +1710,28 @@
         $("ans").innerHTML =
           `${r.notes.map((n) => `<p class="bad">${h(n)}</p>`).join("")}<p class="soft">${r.rows.length}줄, ${Math.max(1, Math.round(performance.now() - t0))}ms${r.rows.length > 300 ? ". 앞의 300줄만 보입니다." : ""} ${X && lit.length ? `<button class="b" id="lit">코드 그림에서 보기${seen.size > 150 ? " (앞의 150개)" : ""}</button>` : ""}</p>${r.rows.length ? `<div class="tb"><table><thead><tr>${r.cols.map((c) => `<th>${h(c)}</th>`).join("")}</tr></thead><tbody>${rows}</tbody></table></div>` : ""}`;
       }
+      const askNow = () => {
+        const q = $("aq").value.trim();
+        if (q) go("q:" + q);
+      };
       document.addEventListener("submit", (e) => {
-        if (e.target.id === "af") {
-          e.preventDefault();
-          go("q:" + $("aq").value.trim());
-        }
+        if (e.target.id !== "af") return;
+        e.preventDefault();
+        askNow();
       });
+      document.addEventListener("input", (e) => {
+        if (e.target.id === "aq") grow();
+      });
+      // 엔터는 실행, Shift+엔터는 줄바꿈. 한글을 조합하는 중의 엔터는 글자를 맺는 것이라 넘김
       document.addEventListener("keydown", (e) => {
-        if (e.target.id === "cq" && e.key === "Enter" && (e.ctrlKey || e.metaKey)) {
-          e.preventDefault();
-          go("c:" + e.target.value);
-        }
+        if (e.target.id !== "aq" || e.key !== "Enter" || e.shiftKey || e.isComposing) return;
+        e.preventDefault();
+        askNow();
       });
       let light = null;
       document.addEventListener("click", (e) => {
         const g = e.target.closest?.("[data-go]");
         if (g) go(g.dataset.go);
-        else if (e.target.id === "crun") go("c:" + $("cq").value);
         else if (e.target.id === "lit") {
           light = lit;
           go("code");
