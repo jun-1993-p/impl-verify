@@ -86,7 +86,7 @@
   "target": "<대상 폴더>", "docs": "<명세 폴더>", "spec": "spec", "coverage": "coverage.json", "verdicts": "verdicts.json", "ids": ["K01"] }
 ```
 
-`all.mjs finish`가 이 파일을 씁니다. `inside`의 이름은 전체 지도의 노드 `id`이고, 안쪽 지도 파일 이름은 `in-<노드 id>.json`입니다. `graph`(graph.mjs의 결과)가 있으면 코드 탐색을 함수까지 펼칩니다. 없으면 폴더 사이만 `flow`(실제 호출)나 import로 잇습니다. `impact`는 변경 영향 파일입니다. `meaning`(예: `meaning.json`)이 있으면 뜻으로 찾기 자료를 만들어 화면에 넣고, 계산한 것을 그 파일에 담아 다음에 다시 씁니다. `out`과 `overview` 말고는 생략할 수 있습니다. `view`를 생략하면 `system.html`입니다.
+`all.mjs finish`가 이 파일을 씁니다. `inside`의 이름은 전체 지도의 노드 `id`이고, 안쪽 지도 파일 이름은 `in-<노드 id>.json`입니다. `graph`(graph.mts의 결과)가 있으면 코드 탐색을 함수까지 펼칩니다. 없으면 폴더 사이만 `flow`(실제 호출)나 import로 잇습니다. `impact`는 변경 영향 파일입니다. `meaning`(예: `meaning.json`)이 있으면 뜻으로 찾기 자료를 만들어 화면에 넣고, 계산한 것을 그 파일에 담아 다음에 다시 씁니다. `out`과 `overview` 말고는 생략할 수 있습니다. `view`를 생략하면 `system.html`입니다.
 
 ## 무엇을 읽고 채우나
 

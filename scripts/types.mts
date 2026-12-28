@@ -185,12 +185,14 @@ export interface Values {
   STO: Store[];
 }
 
-/** 지도 파일(logic.json)에서 선 검사가 읽고 쓰는 부분 */
+/** 지도 파일(logic.json)에서 선 검사와 분석이 읽고 쓰는 부분 */
 export interface MapNode {
   id: string;
   title: string;
   kind?: string;
   evidence?: string[];
+  /** 이 칸이 맡은 작업의 id */
+  tasks?: string[];
 }
 export interface MapEdge {
   from: string;
@@ -209,4 +211,10 @@ export interface LogicMap {
   nodes: MapNode[];
   edges: MapEdge[];
   external?: Record<string, string>;
+  /** 제품이 아닌 폴더 */
+  tools?: string[];
+  /** 지도에서 뺀 폴더와 그 이유 */
+  omit?: Record<string, string>;
+  /** 폴더가 하는 일 */
+  folders?: Record<string, string>;
 }

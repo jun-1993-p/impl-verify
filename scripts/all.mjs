@@ -230,7 +230,7 @@ if (mode === "start") {
   }
   if (idx.code) die("호출 색인에 실패해 선을 검사할 수 없음. 위 오류를 고친 뒤 다시 실행할 것");
   {
-    const r = await run("graph.mjs", "analyze", root, "--db", w("flow.db"), "--out", w("graph.json"));
+    const r = await run("graph.mts", "analyze", root, "--db", w("flow.db"), "--out", w("graph.json"));
     note("코드 훑기", r, cut(r.all, 80));
     if (r.code) die("코드 분석에 실패함");
   }
@@ -247,7 +247,7 @@ if (mode === "start") {
       note(
         "변경 영향",
         await run(
-          "graph.mjs",
+          "graph.mts",
           "impact",
           root,
           "--db",
@@ -391,7 +391,7 @@ if (mode === "start") {
     [fl, gr] = await Promise.all([
       run("flow.mts", "check", R, "--db", w("flow.db"), "--maps", files, "--write", "--missing"),
       run(
-        "graph.mjs",
+        "graph.mts",
         "analyze",
         R,
         "--db",
