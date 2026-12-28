@@ -10,7 +10,27 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  check:
+  # 스킬의 스크립트. 브라우저 시험은 실행기에 깔린 Chrome을 써요
+  scripts:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest, macos-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - name: 형식 확인
+        run: npx --yes prettier@3.10.3 --check scripts tests
+      - name: 시험
+        run: node --test "tests/*.test.mjs"
+
+  atlas:
+    defaults:
+      run:
+        working-directory: atlas
     strategy:
       fail-fast: false
       matrix:
@@ -22,6 +42,7 @@ jobs:
         with:
           node-version: 24
           cache: npm
+          cache-dependency-path: atlas/package-lock.json
       - uses: dart-lang/setup-dart@v1
         with:
           # scip-dart 1.8.1을 시험한 SDK예요. 올릴 때는 scip-dart와 함께 올려요.
