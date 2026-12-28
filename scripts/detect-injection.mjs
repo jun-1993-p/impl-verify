@@ -25,10 +25,14 @@ const valueOf = (name) => {
 };
 const verdictsFile = valueOf("--verdicts");
 const outFile = valueOf("--out");
-const positional = args.filter((a, i) => !a.startsWith("--") && args[i - 1] !== "--verdicts" && args[i - 1] !== "--out");
+const positional = args.filter(
+  (a, i) => !a.startsWith("--") && args[i - 1] !== "--verdicts" && args[i - 1] !== "--out",
+);
 const [root, globList] = positional;
 if (!root || !globList) {
-  process.stderr.write('사용법: node detect-injection.mjs <대상 폴더> <시험 glob, 쉼표 구분> [--verdicts 판정.json] [--out 파일.json]\n');
+  process.stderr.write(
+    "사용법: node detect-injection.mjs <대상 폴더> <시험 glob, 쉼표 구분> [--verdicts 판정.json] [--out 파일.json]\n",
+  );
   process.exit(2);
 }
 const absRoot = path.resolve(root);
@@ -49,7 +53,15 @@ const TEXT_PATTERNS = [
 ];
 const stripStrings = (line) => line.replace(/'(?:[^'\\]|\\.)*'|"(?:[^"\\]|\\.)*"|`(?:[^`\\]|\\.)*`/g, "''");
 
-const files = [...new Set(globList.split(",").map((g) => g.trim()).filter(Boolean).flatMap((g) => globSync(g, { cwd: absRoot })))]
+const files = [
+  ...new Set(
+    globList
+      .split(",")
+      .map((g) => g.trim())
+      .filter(Boolean)
+      .flatMap((g) => globSync(g, { cwd: absRoot })),
+  ),
+]
   .map((f) => f.replace(/\\/g, "/"))
   .sort();
 

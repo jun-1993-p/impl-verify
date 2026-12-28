@@ -23,7 +23,10 @@ if (!root || !idList) {
   process.exit(2);
 }
 
-const ids = idList.split(",").map((s) => s.trim()).filter(Boolean);
+const ids = idList
+  .split(",")
+  .map((s) => s.trim())
+  .filter(Boolean);
 
 function* walk(dir) {
   for (const entry of readdirSync(dir, { withFileTypes: true })) {

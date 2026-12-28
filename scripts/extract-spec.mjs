@@ -80,4 +80,7 @@ writeFileSync(path.join(outDir, "index.json"), `${JSON.stringify(index, null, 2)
 
 const missingFolders = index.filter((x) => target && !x.folderExists).map((x) => `${x.id}(${x.folder})`);
 process.stdout.write(`명세 작업 JSON ${index.length}건 추출 -> ${outDir}\n`);
-if (target) process.stdout.write(`명세 folder가 대상에 없음 ${missingFolders.length}건: ${missingFolders.join(", ") || "없음"}\n`);
+if (target)
+  process.stdout.write(
+    `명세 folder가 대상에 없음 ${missingFolders.length}건: ${missingFolders.join(", ") || "없음"}\n`,
+  );

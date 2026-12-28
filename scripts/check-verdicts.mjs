@@ -56,7 +56,9 @@ for (const item of items) {
     if (!sc || typeof sc.covered !== "number" || typeof sc.total !== "number") {
       problems.push(`${where}: "일치"에는 scenarios {covered, total}이 필요함`);
     } else if (sc.total === 0 || sc.covered !== sc.total) {
-      problems.push(`${where}: 시나리오 커버 부족 ${sc.covered}/${sc.total}. 전부 커버해야 일치임 (부족하면 확인 불가)`);
+      problems.push(
+        `${where}: 시나리오 커버 부족 ${sc.covered}/${sc.total}. 전부 커버해야 일치임 (부족하면 확인 불가)`,
+      );
     }
   }
   for (const ref of evidence) {

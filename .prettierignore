@@ -1,0 +1,7 @@
+# atlas는 자기 규칙이 따로 있고, 나머지는 손으로 맞춘 글과 자료
+*
+!*/
+!scripts/**
+!tests/*.mjs
+atlas/
+meaning/
