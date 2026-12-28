@@ -2,6 +2,13 @@
 
 정식 출시 전이라 0.1대 번호를 씁니다.
 
+## 0.4.0 (2026-12-28)
+
+- 이름을 `impl-verify`에서 `spec-atlas`로 바꿈. 부르는 이름은 `/spec-atlas`, 결과 폴더는 `~/spec-atlas-results`, 환경 변수는 `SPEC_ATLAS_DIR`(전 `IMPL_VERIFY_ATLAS`)
+- 말로 찾기: 이름, 설명, 코드의 글자와 뜻(임베딩)을 함께 봄. 모델은 이 컴퓨터에서만 돎
+- Cypher 질의: 흐름, 작업, 폴더, 함수, API, 신호를 잇는 그래프에 읽기 전용으로 물음
+- 화면의 "묻기" 탭, 함수 화면의 "뜻이 비슷한 함수", 명령 `scripts/ask.mjs`
+
 ## 0.3.0 (2026-12-28)
 
 - code-atlas를 `atlas/`로 합침. 따로 받던 도구 폴더(`~/.impl-verify/tools`)는 더 쓰지 않음

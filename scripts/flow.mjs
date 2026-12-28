@@ -18,7 +18,7 @@ import { reach, values } from "./values.mjs";
 
 // ── 도구 준비. 코드 색인은 이 저장소의 atlas 폴더(code-atlas를 합친 것)에 있고, 쓰는 부품은 처음 한 번만 그 안에 설치함
 export function atlasDir() {
-  const dir = path.resolve(process.env.IMPL_VERIFY_ATLAS ?? path.join(path.dirname(fileURLToPath(import.meta.url)), "../atlas")), mark = path.join(dir, "node_modules", ".impl-verify"), lock = path.join(dir, ".installing");
+  const dir = path.resolve(process.env.SPEC_ATLAS_DIR ?? path.join(path.dirname(fileURLToPath(import.meta.url)), "../atlas")), mark = path.join(dir, "node_modules", ".spec-atlas"), lock = path.join(dir, ".installing");
   if (+process.versions.node.split(".")[0] < 24) throw Error(`Node.js 24 이상이 필요함 (지금 ${process.version})`);
   const want = createHash("sha256").update(readFileSync(path.join(dir, "package-lock.json"))).digest("hex"), ready = () => existsSync(mark) && readFileSync(mark, "utf8") === want, wait = (ms) => Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);
   for (const t = Date.now(); !ready(); wait(500)) {

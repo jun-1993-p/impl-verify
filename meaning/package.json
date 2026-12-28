@@ -1,0 +1,6 @@
+{
+  "name": "spec-atlas-meaning",
+  "private": true,
+  "description": "뜻으로 찾기에 쓰는 부품. scripts/meaning.mjs가 처음 한 번 설치합니다",
+  "dependencies": { "@huggingface/tokenizers": "0.3.0", "onnxruntime-web": "1.31.1" }
+}

@@ -7,6 +7,7 @@ import { existsSync, mkdirSync, readFileSync, rmSync, statSync, writeFileSync } 
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { codeLinks } from "./code-links.mjs";
+import { docs, meanRows } from "./find.mjs";
 import { fileLinks } from "./flow.mjs";
 import { wiki } from "./wiki.mjs";
 
@@ -67,7 +68,10 @@ const pages = wiki({ L, inside: Object.fromEntries(Object.entries(m.inside ?? {}
 // 앞서 만든 쪽만 지움. 그 목록은 .pages에 남김
 const was = path.join(wdir, ".pages"); if (existsSync(was)) for (const f of j(was)) rmSync(path.join(wdir, f), { force: true }); for (const x of pages) writeFileSync(path.join(wdir, `${x.id}.md`), x.md); writeFileSync(was, JSON.stringify(pages.map((x) => `${x.id}.md`)));
 const J = (x) => JSON.stringify(x).replace(/</g, "\\u003c"), rows = "{\n" + Object.entries(D).map(([k, x]) => `${JSON.stringify(k)}:` + (Array.isArray(x) ? "[\n" + x.map(J).join(",\n") + "\n]" : k === "tasks" ? "{\n" + Object.entries(x).map(([a, b]) => JSON.stringify(a) + ":" + J(b)).join(",\n") + "\n}" : J(x))).join(",\n") + "\n}";
-const fill = { TITLE: h(L.title), TEXT: text, DATA: rows, VIEW: J({ flow, x: X, code, inside, wiki: pages }), EXPLORER: readFileSync(path.join(here, "explorer.js"), "utf8") };
-writeFileSync(out, readFileSync(path.join(here, "view.html"), "utf8").replace(/__(TITLE|TEXT|DATA|VIEW|EXPLORER)__/g, (_, k) => fill[k]));
-process.stdout.write(`화면 저장: ${out}\n코드 탐색: ${note}\n위키: ${pages.length}쪽 (${wdir})\n`);
+// 뜻으로 찾기: maps.json의 meaning(계산해 둔 것을 담는 파일)이 있을 때만. 실패해도 화면은 만들고 이유를 알림
+const VIEW = { flow, x: X, code, inside, wiki: pages }; let mean = ""; if (m.meaning) try { const { pack } = await import("./meaning.mjs"), l = docs(D, VIEW), { fresh, ...v } = await pack(meanRows(l).map((i) => l[i].mean), p(m.meaning)); VIEW.mean = v; mean = `뜻으로 찾기: ${v.n}개 준비 (새로 계산 ${fresh}개)\n`; } catch (e) { mean = `뜻으로 찾기: 빠짐 (${e.message.split("\n")[0]}). 글자로 찾기만 됨\n`; }
+const part = (f, names) => `(()=>{${readFileSync(path.join(here, f), "utf8").replace(/^export /gm, "")}\nreturn{${names}}})()`;
+const fill = { TITLE: h(L.title), TEXT: text, DATA: rows, VIEW: J(VIEW), ASK: `const CY=${part("cypher.mjs", "cypher,kindOf")},FD=${part("find.mjs", "docs,words,near,mix,meanRows,unpack,world,SCHEMA")};`, EXPLORER: readFileSync(path.join(here, "explorer.js"), "utf8") };
+writeFileSync(out, readFileSync(path.join(here, "view.html"), "utf8").replace(/__(TITLE|TEXT|DATA|VIEW|ASK|EXPLORER)__/g, (_, k) => fill[k]));
+process.stdout.write(`화면 저장: ${out}\n코드 탐색: ${note}\n위키: ${pages.length}쪽 (${wdir})\n${mean}`);
 if (!L.headline || L.phases.some((x) => !x.say)) process.stdout.write("주의: headline이나 단계의 say가 비어 있음. 큰 흐름이 제목만 나옴\n");

@@ -1,6 +1,6 @@
 {
-  "name": "impl-verify",
+  "name": "spec-atlas",
   "owner": { "name": "jun-1993-p" },
-  "description": "impl-verify 스킬을 설치하는 마켓플레이스",
-  "plugins": [{ "name": "impl-verify", "source": "./" }]
+  "description": "spec-atlas 스킬을 설치하는 마켓플레이스",
+  "plugins": [{ "name": "spec-atlas", "source": "./" }]
 }
