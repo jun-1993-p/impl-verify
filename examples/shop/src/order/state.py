@@ -1,2 +1,4 @@
 def next_state(paid):
-    return "PAID" if paid else "WAIT"
+    if paid:
+        return "PAID"
+    return "WAIT"

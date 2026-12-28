@@ -1,6 +1,6 @@
-// 코드의 import를 읽어 폴더 사이의 연결을 셉니다 (JS/TS, 파이썬). build-view.mjs가 불러 씁니다.
-// 코드를 실행하지 않습니다. 실행 중에 정해지는 연결, 패키지 이름으로 부르는 같은 저장소 안의 코드는 나오지 않습니다.
-import { lstatSync, readdirSync, readFileSync } from "node:fs";
+// 폴더 사이의 연결을 세고 자리를 정합니다. build-view.mjs가 불러 씁니다. 코드를 실행하지 않습니다.
+// 호출 색인(flow.db)이 있으면 실제 호출로, 없으면 import(JS/TS, 파이썬)로 셉니다. 실행 중에 정해지는 연결은 나오지 않습니다.
+import { existsSync, lstatSync, readdirSync, readFileSync } from "node:fs";
 import path from "node:path";
 
 const SKIP = /^(\..*|node_modules|dist|build|out|coverage|vendor|venv|env|__pycache__|site-packages|tests?|__tests__|testing|e2e|examples?)$/i, SRC = /\.(ts|tsx|mts|cts|js|jsx|mjs|cjs|py)$/, NOT = /(\.d\.[mc]?ts$)|[._-](test|spec)\.\w+$|^test_|^conftest\.py$|\.config\.\w+$|\.min\.js$/;
@@ -11,8 +11,8 @@ function walk(root, dir = "", out = []) {
 }
 const strip = (s) => s.replace(/("(?:[^"\\\n]|\\.)*")|('(?:[^'\\\n]|\\.)*')|\/\*[\s\S]*?\*\/|(?<=^|\s)\/\/[^\n]*/g, (m, a, b) => (a || b ? m : " "));
 
-export function codeLinks(target) {
-  const files = walk(target), set = new Set(files), dirs = files.map((f) => f.split("/").slice(0, -1));
+export function codeLinks(target, graph) {
+  const files = graph ? graph.files.filter((f) => f.role !== "test" && existsSync(path.join(target, f.path))).map((f) => f.path) : walk(target), set = new Set(files), dirs = files.map((f) => f.split("/").slice(0, -1));
   let pre = 0; while (files.length && dirs.every((d) => d.length > pre && d[pre] === dirs[0][pre])) pre++; // 모두 같은 앞 폴더(src 등)는 뗌
   // 파일 몇 개만 바깥에 있을 때도 src 아래는 src를 떼고 묶음
   const parts = (d) => (pre ? d.slice(pre) : d[0] === "src" ? d.slice(1) : d), at = (n) => (f) => parts(f.split("/").slice(0, -1)).slice(0, n).join("/") || "(맨 위)";
@@ -21,6 +21,12 @@ export function codeLinks(target) {
   const js = (t) => [t, ...["ts", "tsx", "mts", "js", "jsx", "mjs"].map((e) => `${t}.${e}`), t.replace(/\.([mc]?)jsx?$/, ".$1ts"), t.replace(/\.jsx?$/, ".tsx"), ...["ts", "tsx", "js", "mjs"].map((e) => `${t}/index.${e}`)].find((x) => set.has(x));
   const py = (t) => [`${t}.py`, `${t}/__init__.py`].find((x) => set.has(x)), roots = [...new Set(["", "src/", dirs[0]?.slice(0, pre).map((d) => d + "/").join("") ?? ""])];
   const folders = {}, links = {}; let missing = 0;
+  // 호출 색인(flow.mjs index)이 있으면 import 글자 대신 실제로 부르는 횟수를 셈
+  if (graph) {
+    for (const f of files) { const g = (folders[grp(f)] ??= { files: [], lines: 0 }); g.files.push(f); g.lines += readFileSync(path.join(target, f), "utf8").split("\n").length; }
+    for (const e of graph.links) if (e.calls && set.has(e.a) && set.has(e.b) && grp(e.a) !== grp(e.b)) { const k = JSON.stringify([grp(e.a), grp(e.b)]); links[k] = (links[k] ?? 0) + Number(e.calls); }
+    return { files: files.length, folders, links: Object.entries(links).map(([k, n]) => { const [a, b] = JSON.parse(k); return { a, b, n }; }), missing, calls: true };
+  }
   for (const f of files) {
     const raw = readFileSync(path.join(target, f), "utf8"), g = (folders[grp(f)] ??= { files: [], lines: 0 }), dir = path.posix.dirname(f), hits = []; g.files.push(f); g.lines += raw.split("\n").length;
     if (f.endsWith(".py")) for (const m of raw.matchAll(/^[ \t]*(?:from[ \t]+(\.*)([\w.]*)[ \t]+import[ \t]+(\([^)]*\)|[^\n#]+)|import[ \t]+([^\n#]+))/gm)) {
