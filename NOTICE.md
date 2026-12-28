@@ -1,10 +1,25 @@
-# 외부 도구
+# 함께 넣은 코드와 외부 도구
 
-이 저장소에는 다른 프로젝트의 코드가 들어 있지 않습니다. 아래 도구는 처음 쓸 때 사용자 폴더(`~/.impl-verify/tools`)에 따로 받거나, 사용자가 설치했을 때만 불러 씁니다. 각 도구의 라이선스를 따릅니다.
+## 이 저장소에 들어 있는 것
+
+| 이름 | 자리 | 라이선스 |
+|---|---|---|
+| [code-atlas](https://github.com/jun1734/code-atlas) 커밋 `859fdac` | `atlas/`. 함수 호출 색인. 원본 그대로 `git subtree`로 합침 | 원래 저장소에 라이선스 파일이 없음. 같은 소유자의 뜻으로 합쳤고 이 저장소의 라이선스(MIT)를 따름 |
+| SCIP 형식 정의 | `atlas/proto` | Apache-2.0 (`atlas/proto/LICENSE-scip`) |
+
+화면의 코드 탐색과 값 추적은 [GitNexus](https://github.com/abhigyanpatwari/GitNexus)의 기능을 참고해 새로 만들었습니다. 그 프로젝트의 코드는 쓰거나 넣지 않았습니다.
+
+## 처음 쓸 때 받는 것
+
+`atlas/package-lock.json`에 적힌 버전을 `atlas/node_modules`에 받습니다. 저장소에는 들어 있지 않습니다.
 
 | 도구 | 쓰는 곳 | 라이선스 |
 |---|---|---|
-| [code-atlas](https://github.com/jun1734/code-atlas) | `scripts/flow.mjs`가 함수 호출을 색인할 때. 정해 둔 커밋을 받음 | 저장소에 라이선스 파일이 없음 |
-| [web-tree-sitter](https://github.com/tree-sitter/tree-sitter) | code-atlas와 함께 받음. 코드를 문법 나무로 읽을 때 | MIT |
-| [@repomix/tree-sitter-wasms](https://www.npmjs.com/package/@repomix/tree-sitter-wasms) | code-atlas와 함께 받음. 언어별 문법 파일 | Unlicense |
+| [@modelcontextprotocol/sdk](https://www.npmjs.com/package/@modelcontextprotocol/sdk) | 호출 색인 | MIT |
+| [@repomix/tree-sitter-wasms](https://www.npmjs.com/package/@repomix/tree-sitter-wasms) | 언어별 문법 파일 | Unlicense |
+| [@sourcegraph/scip-python](https://www.npmjs.com/package/@sourcegraph/scip-python) | 호출 색인 | MIT |
+| [@sourcegraph/scip-typescript](https://www.npmjs.com/package/@sourcegraph/scip-typescript) | 호출 색인 | Apache-2.0 |
+| [protobufjs](https://www.npmjs.com/package/protobufjs) | 호출 색인 | BSD-3-Clause |
+| [web-tree-sitter](https://www.npmjs.com/package/web-tree-sitter) | 코드를 문법 나무로 읽을 때 | MIT |
+| [zod](https://www.npmjs.com/package/zod) | 호출 색인 | MIT |
 | [TypeScript](https://github.com/microsoft/TypeScript) | `scripts/outline.mjs`가 JS/TS 지도 초안을 뽑을 때(선택) | Apache-2.0 |

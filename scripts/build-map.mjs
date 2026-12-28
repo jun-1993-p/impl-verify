@@ -229,7 +229,7 @@ L.edges.forEach((e, i) => {
   const pts = r.line.map((p) => p.map((v) => v * G));
   // 육각형은 옆면이 기울어 있어 선 끝을 면까지 늘림
   for (const [p, id, d] of [[pts[0], e.from, r.sp.d], [pts.at(-1), e.to, r.tp.d]]) { const n = M.N[id]; if (n.kind === "decision" && !(d & 1)) p[0] += (d === 0 ? -1 : 1) * 14 * (Math.abs(p[1] - n.y * G) / ((n.h * G) / 2)); }
-  const dash = e.inferred ? "2 5" : e.kind === "back" || e.kind === "side" ? "7 5" : "";
+  const dash = e.inferred ? "2 5" : e.event ? "10 4 2 4" : e.kind === "back" || e.kind === "side" ? "7 5" : "";
   ev += `<path d="${rd(pts)}" class="e" data-f="${esc(e.from)}" data-t="${esc(e.to)}" stroke="${KC[color(e)]}"${dash ? ` stroke-dasharray="${dash}"` : ""}${e.inferred ? ' stroke-opacity=".6"' : ""} marker-end="url(#a-${color(e)})"/>`;
 });
 const lb = M.labels.map((l) => { const e = L.edges[l.i]; return `<text x="${l.x}" y="${l.y + 4.5}" class="el" fill="${KC[color(e)]}" data-f="${esc(e.from)}" data-t="${esc(e.to)}">${esc(l.text)}</text>`; }).join("");
@@ -257,7 +257,7 @@ const mk = Object.entries(KC).map(([k, c]) => `<marker id="a-${k}" viewBox="0 0 
 const has = (f) => L.edges.some(f), nInf = L.edges.filter((e) => e.inferred).length;
 const BASIS = { spec: "명세에 적힌 로직입니다. 코드가 모든 분기에서 이대로 움직인다는 뜻은 아닙니다.", code: "현재 코드에서 읽은 로직입니다. 의도한 설계와 같은지는 알 수 없습니다.", both: "명세와 코드의 로직을 겹쳤습니다. 한쪽에만 있는 길은 붉은색입니다." };
 const lg = [`<span><svg viewBox="0 0 30 18"><polygon points="5,1 25,1 29,9 25,17 5,17 1,9" class="bx decision"/></svg>판단</span><span><svg viewBox="0 0 30 18"><rect x="1" y="1" width="28" height="16" rx="4" class="bx"/></svg>처리</span>`,
-  has((e) => e.kind === "yes") && `<span style="color:${KC.yes}">━ 통과</span>`, has((e) => e.kind === "no") && `<span style="color:${KC.no}">━ 막힘·다른 길</span>`, has((e) => e.kind === "back") && `<span style="color:${KC.back}">┅ 되돌아감</span>`, has((e) => e.kind === "side") && `<span style="color:${KC.side}">┅ 별도 경로</span>`, nInf && `<span>┈ 추정 ${nInf}개</span>`,
+  has((e) => e.kind === "yes") && `<span style="color:${KC.yes}">━ 통과</span>`, has((e) => e.kind === "no") && `<span style="color:${KC.no}">━ 막힘·다른 길</span>`, has((e) => e.kind === "back") && `<span style="color:${KC.back}">┅ 되돌아감</span>`, has((e) => e.kind === "side") && `<span style="color:${KC.side}">┅ 별도 경로</span>`, has((e) => e.event) && `<span>╌·╌ 사건(누르기, 응답)을 거쳐 이어짐 ${L.edges.filter((e) => e.event).length}개</span>`, nInf && `<span>┈ 추정 ${nInf}개</span>`,
   ...Object.entries(count).map(([v, c]) => `<span><b style="background:${VC[v][0]};color:${VC[v][1]};border:1px solid ${VC[v][0] === "#fff" ? "#8c959f" : VC[v][0]};border-radius:4px;padding:0 6px">번호</b>${v} ${c}${v === "확인 불가" ? " (고장이라는 뜻이 아님)" : ""}</span>`)].filter(Boolean).join("");
 const J = (o) => JSON.stringify(o).replace(/</g, "\\u003c");
 function insideScript() { const docs = Object.fromEntries([...inside].map(([k, f]) => [k, readFileSync(f, "utf8")]));

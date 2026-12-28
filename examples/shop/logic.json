@@ -1,4 +1,6 @@
-{"title":"작은 가게 로직 지도",
+{
+  "folders": { "shop": "가게의 시작 지점", "pricing": "합계 계산", "coupon": "쿠폰 할인", "stock": "재고 확인", "order": "주문 상태 바꾸기" },
+  "title":"작은 가게 로직 지도",
  "intro":"주문 한 건의 합계, 쿠폰, 재고, 결제 상태를 정하는 길입니다.","basis":"code",
  "headline":"금액을 정하고, 재고와 결제를 확인해 주문을 마칩니다",
  "lanes":[{"id":"stop","title":"멈추는 곳"},{"id":"price","title":"합계와 쿠폰","sub":"pricing · coupon"},{"id":"order","title":"재고와 주문","sub":"stock · order"}],

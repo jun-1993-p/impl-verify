@@ -10,11 +10,11 @@
 // 한계: 길이 있다는 것까지만 봄. 화면 클릭 같은 사건, 객체에 담아 넘긴 함수, 값 때문에 실제로는 못 가는 길은 가리지 못함.
 import { spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
-import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import path from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
-import { values } from "./values.mjs";
+import { reach, values } from "./values.mjs";
 
 // ── 도구 준비. 코드 색인은 이 저장소의 atlas 폴더(code-atlas를 합친 것)에 있고, 쓰는 부품은 처음 한 번만 그 안에 설치함
 export function atlasDir() {
@@ -28,6 +28,7 @@ export function atlasDir() {
   return dir;
 }
 
+const TEST = /(^|[/._-])(test|tests|spec|__tests__)([/._-]|$)/;
 const GRAMMAR = { ts: "typescript", mts: "typescript", cts: "typescript", tsx: "tsx", js: "tsx", jsx: "tsx", mjs: "tsx", cjs: "tsx", py: "python", go: "go", dart: "dart", java: "java", rs: "rust", rb: "ruby", php: "php", cs: "c_sharp", c: "c", h: "c", cc: "cpp", cpp: "cpp", hpp: "cpp", swift: "swift" };
 
 // ── 문법 노드의 종류. 이름 모양으로만 가림
@@ -140,7 +141,7 @@ export async function openFlow(target, dbFile) {
   await Parser.init(); const root = path.resolve(target), parsers = {}, cache = new Map();
   const grammars = async (files) => { for (const f of files) { const g = GRAMMAR[f.split(".").at(-1)]; if (g && !parsers[g]) { const p = new Parser(); p.setLanguage(await Language.load(req.resolve(`@repomix/tree-sitter-wasms/out/tree-sitter-${g}.wasm`))); parsers[g] = p; } } };
   let db = null, roles = new Map(); if (dbFile) { const { DatabaseSync } = await import("node:sqlite"); db = new DatabaseSync(dbFile, { readOnly: true }); for (const r of db.prepare("SELECT path, role FROM files").all()) roles.set(r.path, r.role); await grammars([...roles.keys()]); }
-  const isTest = (f) => (roles.has(f) ? roles.get(f) === "test" : /(^|[/._-])(test|tests|spec|__tests__)([/._-]|$)/.test(f));
+  const isTest = (f) => (roles.has(f) ? roles.get(f) === "test" : TEST.test(f));
   const file = (f) => { if (cache.has(f)) return cache.get(f); const g = parsers[GRAMMAR[f.split(".").at(-1)]], p = path.join(root, f); let r = null; if (g && existsSync(p)) { const t = g.parse(readFileSync(p, "utf8")); r = flowsOf(t.rootNode, f); } cache.set(f, r); return r; };
   const at = (f, p) => { const r = file(f); if (!r) return null; const fn = innermost(r.fns, p) ?? r.fns[0]; return innermost(fn.atoms, p) ?? null; };
   const text = new Map(), tree = (f) => { const g = parsers[GRAMMAR[f.split(".").at(-1)]], p = path.join(root, f); if (!g || !existsSync(p)) return null; if (!text.has(f)) text.set(f, readFileSync(p, "utf8")); return g.parse(text.get(f)).rootNode; };
@@ -179,8 +180,12 @@ export async function openFlow(target, dbFile) {
   const returns = (fn, level = 0) => { const m = callers(fn, level); for (const [a, how] of valued().back.get(fn) ?? []) if (!isTest(a.fn.file) && !m.has(a) && (how === "값" || level > 1)) m.set(a, how); return m; }, after = (fn, level = 0) => (level > 0 ? valued().then.get(fn) ?? [] : []);
   const users = (fn) => (Q && fn.nameLine ? Q.in.all(fn.file, fn.name, fn.nameLine - 1) : []);
   const callers = (fn, level = 0) => { calls(fn.file); for (const u of users(fn)) if (u.kind === "call") calls(u.path); const m = new Map(); for (const [how, l] of layers(+level)) for (const a of l.in.get(fn) ?? []) if (!isTest(a.fn.file) && !m.has(a)) m.set(a, how); return m; };
-  return { root, db, file, at, appFiles, valued, fnOf, callees, callers, returns, after, users, isTest, grammars, roles };
+  const parse = (f, src) => { const g = parsers[GRAMMAR[f.split(".").at(-1)]]; return g ? flowsOf(g.parse(src).rootNode, f) : null; };
+  return { root, db, file, at, parse, appFiles, valued, fnOf, callees, callers, returns, after, users, isTest, grammars, roles };
 }
+
+// 값이 지나간 자리를 "파일:줄 이름"으로. 같은 줄은 한 번만
+export const trail = (V, p) => { const out = []; for (const i of p) { const s = V.S[i]; if (!s.p) continue; const w = `${s.file}:${s.p[0]}`; if (out.at(-1)?.startsWith(w + " ")) continue; out.push(`${w} ${s.label}`); } return out; };
 
 // ── 지도 검사
 const EV = /^(?!spec:)(.+):(\d+)(?:-(\d+))?$/, where = (a) => `${a.fn.file}:${a.s[0]}`;
@@ -231,6 +236,9 @@ export function checkMap(F, L) {
     const seq = [A, ...mid, B], all = []; try { for (let i = 0; i + 1 < seq.length; i++) { const [a, b] = [seq[i], seq[i + 1]], w = i ? null : when; for (const m of mid) if (m !== a && m !== b) delete places[m.id]; const p = find(a, b, true, false, w, level, 5, 5) ?? find(a, b, true, true, w, level, 5, 5); for (const m of mid) places[m.id] ??= { atoms: core[m.id], entries: new Set(), code: true }; if (!p) { hops.stuck = `${a.title} → ${b.title}`; return null; } all.push(...p); } } finally { for (const m of mid) { delete places[m.id]; delete core[m.id]; } }
     all.mid = mid.length; return all;
   }
+  // 선에 carries: "파일:줄 이름"이 있으면 그 값이 뒤 칸의 줄까지 실제로 닿는지 봄
+  function carried(e, B) { const m = /^(.+):(\d+) (.+)$/.exec(e.carries), { V } = F.valued(); if (!m) return { bad: `carries는 "파일:줄 이름"으로 적을 것 ("${e.carries}")` }; const from = V.S.flatMap((s, i) => (s.file === m[1] && s.p?.[0] === +m[2] && (s.label === m[3] || s.label.split(".").at(-1) === m[3]) ? [i] : [])); if (!from.length) return { bad: `${e.carries}라는 값이 그 줄에 없음` };
+    const r = reach(V, from, { max: 60000 }), goal = V.S.findIndex((s, i) => s.file && s.p && r.has(i) && !from.includes(i) && core[B.id].has(F.at(s.file, s.p))); return goal < 0 ? { bad: `${e.carries}의 값이 ${B.title}의 줄에 닿지 않음` } : { path: trail(V, r.path(goal)) }; }
   const blind = [], by = Object.fromEntries(L.nodes.map((n) => [n.id, n])), bare = (t) => (/^\((.*)\)$/.exec(t)?.[1] ?? t), say = (p) => (p.length > 5 ? [...p.slice(0, 2), null, ...p.slice(-2)] : p).map((s) => (!s ? "…" : s.how === "호출" ? `${where(s.at)}에서 ${s.to.name} ${{ 값: "(값으로 넘긴 함수) 호출", 사건: "(나중에 불림)", 짐작: "호출로 짐작" }[s.via] ?? "호출"}` : s.how === "오류로 돌아옴" ? `오류가 ${where(s.at)}로 돌아옴` : s.how === "돌아옴" ? `${where(s.at)}로 돌아옴` : s.how === "조건" ? `${where(s.at)} (${short(bare(s.at.text), 60)}) ${s.k}` : where(s.at))).join(" → ");
   for (const e of L.edges) {
     const A = by[e.from], B = by[e.to], name = `${A.title} → ${B.title}${e.label ? ` [${e.label}]` : ""}`; if (!places[A.id].code || !places[B.id].code) { rows.push({ e, name, state: "코드 근거 없음" }); continue; }
@@ -246,12 +254,24 @@ export function checkMap(F, L) {
       const l = find(A, B, true, false, when, 2, 6) ?? find(A, B, true, true, when, 2, 6) ?? hops(A, B, e, when, 2); rows.push(l ? { e, name, state: "이름으로만 이어짐", guess: say(l) } : { e, name, state: "증명 못 함", stuck: hops.stuck }); }
     if (A.kind === "decision" && !e.when) blind.push(name);
   }
+  for (const r of rows) if (r.e.carries) { const c = carried(r.e, by[r.e.to]); if (c.bad) errors.push(`선 ${r.name}: ${c.bad}`); else r.carried = c.path; }
   // 판단의 두 답이 같은 조건의 같은 쪽으로만 증명되면 제목이나 근거가 잘못됐을 수 있음
   for (const n of L.nodes) if (n.kind === "decision") { const g = {}; for (const r of rows) if (r.e.from === n.id && r.first) (g[r.first] ??= []).push(r.e.label || r.e.to); for (const [k, v] of Object.entries(g)) if (v.length > 1) notes.push(`판단 ${n.title}: 답 ${v.join(", ")}이 모두 ${k}에서 나옴. 제목과 근거 줄을 다시 볼 것`); }
   const touched = new Set(Object.values(places).flatMap((P) => [...P.atoms].map((x) => x.fn)).filter((f) => !f.top)), all = [...touched].flatMap((f) => f.atoms.filter((x) => x.kind === "cond")), used = new Set(Object.values(places).flatMap((P) => [...P.atoms])), missing = all.filter((x) => !used.has(x));
   notes.push(`지도에 나온 함수 ${touched.size}개의 조건 ${all.length}개 중 ${all.length - missing.length}개가 지도에 있음`);
   if (blind.length) notes.push(`판단에서 나가는 선 ${blind.length}개에 when이 없어 라벨의 참/거짓은 확인하지 않음: ${blind.join(" / ")}`);
   return { rows, errors, notes: [...new Set(notes)], missing };
+}
+
+// 색인기(atlas)가 지원하지 않는 언어라도 문법을 읽을 수 있으면 분석에 넣음. 색인기가 읽은 확장자는 건드리지 않음(일부러 뺀 파일일 수 있음)
+function others(root) {
+  const g = spawnSync("git", ["-C", root, "ls-files", "-z", "--cached", "--others", "--exclude-standard"], { encoding: "utf8", maxBuffer: 1 << 28 }), l = g.status === 0 ? g.stdout.split("\0").filter(Boolean) : readdirSync(root, { recursive: true }).map((f) => String(f).replaceAll("\\", "/"));
+  return l.filter((f) => GRAMMAR[f.split(".").at(-1)] && f.includes(".") && !/(^|\/)(\.[^/]+|node_modules|dist|build|out|target|vendor|venv|third_party|site-packages)\//.test(f) && !/\.(min|d)\.\w+$/.test(f) && existsSync(path.join(root, f)) && statSync(path.join(root, f)).size < 1e6);
+}
+async function addFiles(dbFile, files, fresh) {
+  const { DatabaseSync } = await import("node:sqlite"); if (fresh) for (const x of ["", "-wal", "-shm"]) rmSync(dbFile + x, { force: true }); const db = new DatabaseSync(dbFile);
+  if (fresh) db.exec("CREATE TABLE files (id INTEGER PRIMARY KEY, path TEXT UNIQUE, language TEXT, role TEXT, hash TEXT); CREATE TABLE symbols (id INTEGER PRIMARY KEY, key TEXT UNIQUE, name TEXT, qualified_name TEXT, kind TEXT, file_id INTEGER, line INTEGER, col INTEGER, parent_key TEXT); CREATE TABLE relations (id INTEGER PRIMARY KEY, kind TEXT, from_file_id INTEGER, line INTEGER, col INTEGER, to_symbol_key TEXT, to_path TEXT, doc INTEGER, declaring INTEGER)");
+  const ext = (f) => GRAMMAR[f.split(".").at(-1)], known = new Set(db.prepare("SELECT path FROM files").all().map((x) => ext(x.path))), more = files.filter((f) => !known.has(ext(f)) && !known.has({ typescript: "tsx", tsx: "typescript" }[ext(f)])), put = db.prepare("INSERT INTO files (path, language, role, hash) VALUES (?, ?, ?, '')"); for (const f of more) put.run(f, ext(f), TEST.test(f) ? "test" : "source"); db.close(); return more;
 }
 
 // 폴더 사이의 연결: 파일마다 부르는 곳과 가져다 쓰는 곳
@@ -267,8 +287,9 @@ if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.me
   try {
     if (mode === "index") {
       const r = spawnSync(process.execPath, ["--no-warnings", path.join(atlasDir(), "src/cli.ts"), "index", path.resolve(target), "--db", path.resolve(dbFile)], { encoding: "utf8", maxBuffer: 1 << 28 });
-      if (r.status) die(`색인 실패: ${`${r.stderr}${r.stdout}`.slice(-1500)}`, 1);
-      const { files, links } = await fileLinks(dbFile); process.stdout.write(`호출 색인 완료: 파일 ${files.length}개, 파일 사이 연결 ${links.length}개\n`); if (r.stderr.trim()) process.stdout.write(`${r.stderr.trim().slice(0, 1500)}\n`);
+      const extra = others(path.resolve(target)); if (r.status && !(extra.length && /색인할 언어를 찾지 못/.test(`${r.stderr}${r.stdout}`))) die(`색인 실패: ${`${r.stderr}${r.stdout}`.slice(-1500)}`, 1);
+      const more = await addFiles(path.resolve(dbFile), extra, !!r.status); if (more.length) process.stdout.write(`색인기가 모르는 언어의 파일 ${more.length}개를 더함: 한 파일 안에서는 값까지 따라가고, 다른 파일의 함수는 이름으로만 짐작함\n`);
+      const { files, links } = await fileLinks(dbFile); process.stdout.write(`호출 색인 완료: 파일 ${files.length}개, 파일 사이 연결 ${links.length}개\n`); if (r.stderr.trim() && !r.status) process.stdout.write(`${r.stderr.trim().slice(0, 1500)}\n`);
     } else {
       const F = await openFlow(target, dbFile);
       if (mode === "show") for (const x of list(opt("--fn"))) {
@@ -281,7 +302,7 @@ if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.me
         for (const f of maps) { const L = JSON.parse(readFileSync(f, "utf8")); await F.grammars(L.nodes.flatMap((n) => n.evidence ?? []).map((e) => EV.exec(e)?.[1]).filter(Boolean)); const r = checkMap(F, L), n = {}; for (const x of r.rows) n[x.state] = (n[x.state] ?? 0) + 1;
           process.stdout.write(`${path.basename(f)}: 선 ${r.rows.length}개 — ${Object.entries(n).map(([k, v]) => `${k} ${v}`).join(", ")}\n`); for (const x of r.rows) process.stdout.write(`  [${x.state}] ${x.name}${x.proof ?? x.guess ? `\n      ${x.proof ?? x.guess}` : ""}${x.stuck ? `\n      끊긴 구간: ${x.stuck}` : ""}${x.walk ? `\n      건너는 줄: ${[...new Set(x.walk)].join(", ")}` : ""}\n`);
           for (const x of r.notes) process.stdout.write(`주의: ${x}\n`); if (rest.includes("--missing")) for (const a of r.missing) process.stdout.write(`  지도에 없는 조건 ${where(a)} ${a.fn.name}: ${a.text}\n`); for (const x of r.errors) process.stdout.write(`문제: ${x}\n`); bad += r.errors.length;
-          if (rest.includes("--write")) { for (const x of r.rows) { delete x.e.proof; delete x.e.guess; delete x.e.event; if (x.event) x.e.event = true; if (x.guess) x.e.guess = x.guess; if (x.proof && /이어짐|증명됨/.test(x.state)) { x.e.proof = x.proof; delete x.e.inferred; } else if (!(x.e.evidence ?? []).some((e) => /^spec:/.test(e))) x.e.inferred = true; } writeFileSync(f, `${JSON.stringify(L, null, 1)}\n`); } }
+          if (rest.includes("--write")) { for (const x of r.rows) { delete x.e.proof; delete x.e.guess; delete x.e.event; delete x.e.carried; if (x.carried) x.e.carried = x.carried; if (x.event) x.e.event = true; if (x.guess) x.e.guess = x.guess; if (x.proof && /이어짐|증명됨/.test(x.state)) { x.e.proof = x.proof; delete x.e.inferred; } else if (!(x.e.evidence ?? []).some((e) => /^spec:/.test(e))) x.e.inferred = true; } writeFileSync(f, `${JSON.stringify(L, null, 1)}\n`); } }
         process.stdout.write(bad ? `문제 ${bad}건\n` : "선 검사 통과\n"); process.exitCode = bad ? 1 : 0;
       }
     }
