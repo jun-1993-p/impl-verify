@@ -38,7 +38,7 @@ node <스킬 폴더>/scripts/all.mjs start <대상> --work <작업 폴더> [--sp
 
 모든 작업에 대해 합니다. 형식은 `references/verdict-rules.md`에 있습니다.
 
-1. **맡은 함수 찾기**: 작업마다 코드를 읽고 `links.json`에 `{"D01": "src/start/route.ts#decideRoute"}`처럼 적습니다. 명세의 folder가 대상에 없으면 다른 이름으로 구현됐을 수 있으니 찾아봅니다. 시험에서만 쓰는 함수가 아닌지 `flow.mjs show`로 확인합니다. 파일을 지우거나 외부로 보내는 함수는 적지 않습니다.
+1. **맡은 함수 찾기**: 작업마다 코드를 읽고 `links.json`에 `{"D01": "src/start/route.ts#decideRoute"}`처럼 적습니다. 명세의 folder가 대상에 없으면 다른 이름으로 구현됐을 수 있으니 찾아봅니다. 시험에서만 쓰는 함수가 아닌지 `flow.mts show`로 확인합니다. 파일을 지우거나 외부로 보내는 함수는 적지 않습니다.
 2. **명세 입력 직접 비교(JS/TS)**: `node scripts/run-spec.mjs <대상> <작업 폴더> --links <작업 폴더>/links.json`. 명세의 입력을 실제 함수에 넣어 기대값과 비교합니다. 이름 대응보다 강한 근거입니다.
    - 입력 모양이 달라 실패하면 `adapter`(형식은 스크립트 맨 위 설명)로 맞춰 다시 넣어 봅니다. 입력 모양을 바꿨다면 모두 같아도 "차이"입니다.
    - 입력은 그대로 두고 함수를 나눠 부르거나 외부 응답만 대신 넣었다면, 코드를 읽고 일치로 정할 수 있습니다. 그 사실을 note에 적습니다.
@@ -57,12 +57,12 @@ node <스킬 폴더>/scripts/all.mjs start <대상> --work <작업 폴더> [--sp
 
 1. 조건과 이어지는 곳을 봅니다. 참일 때와 거짓일 때 가는 줄, 부르는 함수, 불리는 곳, 시험에서만 쓰이는지가 나옵니다. 언어별로 따로 만든 규칙은 없습니다.
    ```
-   node scripts/flow.mjs show <대상> --db <작업 폴더>/flow.db --fn src/a.ts#함수,src/b.py#함수
+   node scripts/flow.mts show <대상> --db <작업 폴더>/flow.db --fn src/a.ts#함수,src/b.py#함수
    ```
 2. `logic.json`(전체 지도, `basis`는 `code`)과 `in-<칸 id>.json`(핵심 판단 2–4개를 함수와 조건 단위로 펼친 안쪽 지도)을 씁니다. 근거 줄은 좁게 적고, 판단에서 나가는 선에는 `when`을 적습니다.
 3. 선을 검사합니다. 문제가 없을 때까지 고칩니다.
    ```
-   node scripts/flow.mjs check <대상> --db <작업 폴더>/flow.db --maps <작업 폴더>/logic.json,<작업 폴더>/in-a.json --missing
+   node scripts/flow.mts check <대상> --db <작업 폴더>/flow.db --maps <작업 폴더>/logic.json,<작업 폴더>/in-a.json --missing
    ```
    | 결과 | 할 일 |
    |---|---|
@@ -93,7 +93,7 @@ node <스킬 폴더>/scripts/all.mjs finish <작업 폴더> [--out <결과 폴�
 
 사용자에게는 결과 폴더, 판정 건수, 가장 중요한 차이, 점선의 수, 건너뛴 일을 알립니다.
 
-**다시 실행할 때**: 같은 작업 폴더로 `start`를 하면 새 커밋을 받고, 커밋이 바뀌었으면 **변경 영향**(바뀐 함수, 다시 판정할 작업, 다시 그릴 칸)을 계산해 보여 줍니다. 이 목록부터 다시 읽습니다. 먼저 `node scripts/move-logic.mjs <대상> <이전 커밋> <새 커밋> <출력 폴더> logic.json in-a.json`으로 근거 줄을 옮깁니다. 새로 생긴 흐름은 `flow.mjs check --missing`과 빠진 폴더 목록으로 찾습니다. 목록은 코드에서 부르는 관계로 계산하므로, 설정 파일이나 이름을 글자로 만들어 부르는 곳은 빠질 수 있습니다.
+**다시 실행할 때**: 같은 작업 폴더로 `start`를 하면 새 커밋을 받고, 커밋이 바뀌었으면 **변경 영향**(바뀐 함수, 다시 판정할 작업, 다시 그릴 칸)을 계산해 보여 줍니다. 이 목록부터 다시 읽습니다. 먼저 `node scripts/move-logic.mjs <대상> <이전 커밋> <새 커밋> <출력 폴더> logic.json in-a.json`으로 근거 줄을 옮깁니다. 새로 생긴 흐름은 `flow.mts check --missing`과 빠진 폴더 목록으로 찾습니다. 목록은 코드에서 부르는 관계로 계산하므로, 설정 파일이나 이름을 글자로 만들어 부르는 곳은 빠질 수 있습니다.
 
 ## 5. 만든 결과에 묻기
 
@@ -148,10 +148,10 @@ node scripts/ask.mjs serve [--in <결과 폴더>]
 - `scripts/oracle-diff.mjs`: 기대 쌍과 실제 쌍 비교 (단독 실행 가능)
 - `scripts/run-cases.mjs`: 사례를 병행으로 실행하고 비교 결과를 모음
 - `scripts/all.mjs`: 준비(`start`)와 마무리(`finish`). 아래 스크립트를 차례로 부름
-- `scripts/flow.mjs`: 호출 색인, 조건의 흐름 보기, 지도 선 검사
+- `scripts/flow.mts`: 호출 색인, 조건의 흐름 보기, 지도 선 검사
 - `scripts/run-spec.mjs`: 명세 시험의 입력을 실제 함수에 넣어 기대값과 비교 (JS/TS)
 - `scripts/fetch-target.mjs`, `extract-spec.mjs`, `inventory.mjs`, `run-tests.mjs`(`junit.mjs`), `map-scenarios.mjs`, `draft-verdicts.mjs`: `start`가 부름
 - `scripts/check-verdicts.mjs`, `detect-injection.mjs`, `make-maps.mjs`(`check-logic.mjs`, `build-map.mjs`, `build-view.mjs`, `code-links.mjs`, `view.html`): `finish`가 부름
 - `scripts/move-logic.mjs`: 지도 근거 줄을 새 커밋으로 옮기기
 - `scripts/map-md.mjs`: 지도를 마크다운 글로 바꿔 보고서에 넣기
-- `scripts/outline.mjs`: JS/TS 함수에서 안쪽 지도 초안 뽑기(`--draft`). 선은 `flow.mjs check`로 다시 검사
+- `scripts/outline.mjs`: JS/TS 함수에서 안쪽 지도 초안 뽑기(`--draft`). 선은 `flow.mts check`로 다시 검사

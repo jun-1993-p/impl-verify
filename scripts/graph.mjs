@@ -10,8 +10,8 @@ import { spawnSync } from "node:child_process";
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { codeLinks } from "./code-links.mjs";
-import { fileLinks, openFlow, trail } from "./flow.mjs";
-import { reach } from "./values.mjs";
+import { fileLinks, openFlow, trail } from "./flow.mts";
+import { reach } from "./values.mts";
 
 const [mode, target, ...rest] = process.argv.slice(2),
   opt = (n) => {

@@ -201,7 +201,7 @@ if (mode === "start") {
           prep = r;
         })
       : skip("뜻으로 찾기", "--no-meaning. 결과 화면에서는 글자로만 찾음"),
-    run("flow.mjs", "index", root, "--db", w("flow.db")).then((r) => note("호출 색인", r)),
+    run("flow.mts", "index", root, "--db", w("flow.db")).then((r) => note("호출 색인", r)),
     ids.length
       ? run("inventory.mjs", root, ids.join(","), "--out", w("inventory.json")).then((r) => note("언급 세기", r))
       : null,
@@ -294,7 +294,7 @@ if (mode === "start") {
     say("2. verdicts.json: verdicts-draft.json에서 시작해 코드를 읽고 정함. 차이는 diff {spec, code, fact}까지");
   }
   say(
-    `3. logic.json(전체 지도, basis는 code)과 in-<칸 id>.json(안쪽 지도 2개 이상). 뼈대: node flow.mjs show "${root}" --db "${w("flow.db")}" --fn 파일#함수\n   logic.json에는 folders(폴더마다 하는 일 한 줄), tools(시험·배포 도구 폴더), omit(지도에 안 넣는 폴더와 이유)도 적음. 위의 [코드 훑기]에 나온 폴더가 모두 셋 중 하나나 칸의 근거에 있어야 함`,
+    `3. logic.json(전체 지도, basis는 code)과 in-<칸 id>.json(안쪽 지도 2개 이상). 뼈대: node flow.mts show "${root}" --db "${w("flow.db")}" --fn 파일#함수\n   logic.json에는 folders(폴더마다 하는 일 한 줄), tools(시험·배포 도구 폴더), omit(지도에 안 넣는 폴더와 이유)도 적음. 위의 [코드 훑기]에 나온 폴더가 모두 셋 중 하나나 칸의 근거에 있어야 함`,
   );
   say(
     `4. report.md: references/report-template.md 순서${notice ? `. 제목 바로 아래에 명세 출처를 그대로 적음: "${notice}"` : ""}`,
@@ -331,7 +331,7 @@ if (mode === "start") {
       const no = S.ids.filter((x) => !V.some((v) => v.id === x));
       if (no.length) lack.push(`verdicts.json에 없는 작업: ${no.join(", ")}`);
     }
-    const { fileLinks } = await import("./flow.mjs"),
+    const { fileLinks } = await import("./flow.mts"),
       files = (await fileLinks(w("flow.db"))).files.filter((f) => f.role !== "test"),
       js = files.filter((f) => /\.[mc]?[jt]sx?$/.test(f.path)).length * 2 > files.length;
     const no = js
@@ -389,7 +389,7 @@ if (mode === "start") {
   }
   const files = ["logic.json", ...inner.map((x) => x[1])].map(w).join(","),
     [fl, gr] = await Promise.all([
-      run("flow.mjs", "check", R, "--db", w("flow.db"), "--maps", files, "--write", "--missing"),
+      run("flow.mts", "check", R, "--db", w("flow.db"), "--maps", files, "--write", "--missing"),
       run(
         "graph.mjs",
         "analyze",

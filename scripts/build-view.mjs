@@ -8,7 +8,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { codeLinks } from "./code-links.mjs";
 import { docs, meanRows } from "./find.mjs";
-import { fileLinks } from "./flow.mjs";
+import { fileLinks } from "./flow.mts";
 import { wiki } from "./wiki.mjs";
 
 const file = process.argv[2];
