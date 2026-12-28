@@ -24,7 +24,10 @@ function git(args, cwd) {
 }
 
 // 이미 받아 둔 복사본이면 원격의 최신 커밋으로 맞춤. 여기서 받은 클론에만 씀
-function latest(dir) { git(["fetch", "--quiet", "--depth", "1", "origin", "HEAD"], dir); git(["checkout", "--quiet", "--detach", "FETCH_HEAD"], dir); }
+function latest(dir) {
+  git(["fetch", "--quiet", "--depth", "1", "origin", "HEAD"], dir);
+  git(["checkout", "--quiet", "--detach", "FETCH_HEAD"], dir);
+}
 
 let root;
 let kind;
@@ -42,7 +45,8 @@ if (isRemote) {
   // 위키 시도: 실패해도 대상 클론은 유지합니다.
   const wikiDir = path.resolve(workDir, `${name}.wiki`);
   try {
-    if (existsSync(wikiDir)) latest(wikiDir); else git(["clone", "--quiet", "--depth", "1", `${base}.wiki.git`, wikiDir]);
+    if (existsSync(wikiDir)) latest(wikiDir);
+    else git(["clone", "--quiet", "--depth", "1", `${base}.wiki.git`, wikiDir]);
     wiki = wikiDir;
   } catch {
     wiki = null;

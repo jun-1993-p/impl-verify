@@ -19,8 +19,13 @@ import { isTestFile, walkFiles } from "./junit.mjs";
 const args = process.argv.slice(2);
 const outIndex = args.indexOf("--out");
 const outFile = outIndex === -1 ? null : args[outIndex + 1];
-const testsIndex = args.indexOf("--tests"), testRuns = testsIndex === -1 ? null : args[testsIndex + 1].split(",").map((f) => JSON.parse(readFileSync(f.trim(), "utf8")));
-if (testRuns?.some((r) => !r.cases)) { process.stderr.write("시험별 결과(cases)가 없는 파일이 있음. run-tests.mjs로 다시 실행할 것\n"); process.exit(2); }
+const testsIndex = args.indexOf("--tests"),
+  testRuns =
+    testsIndex === -1 ? null : args[testsIndex + 1].split(",").map((f) => JSON.parse(readFileSync(f.trim(), "utf8")));
+if (testRuns?.some((r) => !r.cases)) {
+  process.stderr.write("시험별 결과(cases)가 없는 파일이 있음. run-tests.mjs로 다시 실행할 것\n");
+  process.exit(2);
+}
 const ranCases = testRuns?.flatMap((r) => r.cases) ?? [];
 const positional = args.filter((a, i) => !a.startsWith("--") && args[i - 1] !== "--out" && args[i - 1] !== "--tests");
 const [root, indexDir] = positional;
@@ -69,9 +74,16 @@ function casesCoverage(dir, total) {
     if (m && Number(m[1] ?? m[2]) === total) {
       return { file: rel, line: text.slice(0, m.index).split("\n").length, method: "cases.json 개수 단언" };
     }
-    const loop = /cases\.entries\(\)|for \(const [^)]*\bof (cases|rows)\b|for [\w, ()]+ in (enumerate\()?cases\b|parametrize\([^)\n]*\bcases\b/.exec(text);
+    const loop =
+      /cases\.entries\(\)|for \(const [^)]*\bof (cases|rows)\b|for [\w, ()]+ in (enumerate\()?cases\b|parametrize\([^)\n]*\bcases\b/.exec(
+        text,
+      );
     if (loop) {
-      return { file: rel, line: text.slice(0, loop.index).split("\n").length, method: "cases.json 전체 순회(자동 판정)" };
+      return {
+        file: rel,
+        line: text.slice(0, loop.index).split("\n").length,
+        method: "cases.json 전체 순회(자동 판정)",
+      };
     }
   }
   return null;
@@ -80,26 +92,59 @@ function casesCoverage(dir, total) {
 // 시험이 구현과 다른 폴더에 있는 저장소(tests/pay/, tests/test_pay.py, src/test/java/.../pay/)도 찾습니다.
 const allTests = [...walkFiles(absRoot)].filter(isTestFile);
 function mirrored(folder) {
-  const f = folder.replace(/^(src|lib|app)\//, "").replace(/\/$/, ""), leaf = f.split("/").at(-1);
-  return allTests.filter((t) => /(^|\/)(tests?|__tests__|spec)\//.test(t) && (t.includes(`/${f}/`) || new RegExp(`/(test_${leaf}|${leaf}[._-](test|spec))\\.[a-z]+$`).test(`/${t}`)));
+  const f = folder.replace(/^(src|lib|app)\//, "").replace(/\/$/, ""),
+    leaf = f.split("/").at(-1);
+  return allTests.filter(
+    (t) =>
+      /(^|\/)(tests?|__tests__|spec)\//.test(t) &&
+      (t.includes(`/${f}/`) || new RegExp(`/(test_${leaf}|${leaf}[._-](test|spec))\\.[a-z]+$`).test(`/${t}`)),
+  );
 }
 // 시험 이름이 소스에 그대로 없으면(제목을 코드로 조립) 줄을 지어내지 않고 비워 둡니다. 이때는 사람이 근거를 찾습니다.
 function placeOf(c, files) {
-  const names = [c.name, c.name.replace(/\[.*$/s, ""), c.name.split("/")[0], c.name.split(/ > | › /).at(-1)].filter((n) => n.length >= 4);
-  for (const f of c.file ? [c.file] : files) { const L = readFileSync(path.join(absRoot, f), "utf8").split("\n"); for (const n of names) { const k = L.findIndex((l) => l.includes(n) && /\b(test|it|def|func|void|fun|fn|should|specify)\b|@Test/i.test(l)); if (k >= 0) return `${f}:${k + 1}`; } }
+  const names = [c.name, c.name.replace(/\[.*$/s, ""), c.name.split("/")[0], c.name.split(/ > | › /).at(-1)].filter(
+    (n) => n.length >= 4,
+  );
+  for (const f of c.file ? [c.file] : files) {
+    const L = readFileSync(path.join(absRoot, f), "utf8").split("\n");
+    for (const n of names) {
+      const k = L.findIndex((l) => l.includes(n) && /\b(test|it|def|func|void|fun|fn|should|specify)\b|@Test/i.test(l));
+      if (k >= 0) return `${f}:${k + 1}`;
+    }
+  }
   return null;
 }
 function byRun(files, scenarios, folder) {
-  const mine = ranCases.filter((c) => (c.file ? files.includes(c.file) : files.length && `/${c.classname}`.endsWith(`/${folder.replace(/^(src|lib|app)\//, "")}`))), found = {}, matched = [], unmatched = [];
-  const parts = (c) => [c.name, ...(/\[(.*)\]$/s.exec(c.name)?.slice(1) ?? []), ...c.name.split(/ > | › |\//)].map((s) => norm(s.replace(/^test_?/i, "")));
-  for (const sc of scenarios) { const n = norm(sc), hits = mine.filter((c) => parts(c).some((p) => p === n || (n.length >= 4 && p.includes(n)))), ok = hits.find((c) => c.status === "pass"); if (ok && !hits.some((c) => c.status === "fail")) { matched.push(sc); found[sc] = `${placeOf(ok, files) ?? `${ok.file ?? ok.classname} (줄을 찾지 못함)`} ${ok.name}`; } else unmatched.push(sc + (hits.some((c) => c.status === "fail") ? " (실패)" : hits.length ? " (건너뜀)" : "")); }
+  const mine = ranCases.filter((c) =>
+      c.file
+        ? files.includes(c.file)
+        : files.length && `/${c.classname}`.endsWith(`/${folder.replace(/^(src|lib|app)\//, "")}`),
+    ),
+    found = {},
+    matched = [],
+    unmatched = [];
+  const parts = (c) =>
+    [c.name, ...(/\[(.*)\]$/s.exec(c.name)?.slice(1) ?? []), ...c.name.split(/ > | › |\//)].map((s) =>
+      norm(s.replace(/^test_?/i, "")),
+    );
+  for (const sc of scenarios) {
+    const n = norm(sc),
+      hits = mine.filter((c) => parts(c).some((p) => p === n || (n.length >= 4 && p.includes(n)))),
+      ok = hits.find((c) => c.status === "pass");
+    if (ok && !hits.some((c) => c.status === "fail")) {
+      matched.push(sc);
+      found[sc] = `${placeOf(ok, files) ?? `${ok.file ?? ok.classname} (줄을 찾지 못함)`} ${ok.name}`;
+    } else unmatched.push(sc + (hits.some((c) => c.status === "fail") ? " (실패)" : hits.length ? " (건너뜀)" : ""));
+  }
   return { matched, unmatched, found };
 }
 
 const out = {};
 for (const item of index) {
-  const cands = [item.folder ? path.join(absRoot, item.folder) : null, item.folder ? path.join(absRoot, "src", item.folder) : null]
-    .filter((d) => d && existsSync(d) && statSync(d).isDirectory());
+  const cands = [
+    item.folder ? path.join(absRoot, item.folder) : null,
+    item.folder ? path.join(absRoot, "src", item.folder) : null,
+  ].filter((d) => d && existsSync(d) && statSync(d).isDirectory());
   const dir = cands[0] ?? null;
   const { titles, files } = dir ? titlesIn(dir) : { titles: [], files: [] };
   if (dir) for (const f of mirrored(item.folder)) if (!files.includes(f)) files.push(f);
@@ -107,7 +152,10 @@ for (const item of index) {
 
   let cc = dir ? casesCoverage(dir, total) : null;
   // 그 시험 파일이 실제로 전부 통과했을 때만 인정
-  if (cc && testRuns) { const r = ranCases.filter((c) => c.file === cc.file); if (!r.length || r.some((c) => c.status !== "pass")) cc = null; }
+  if (cc && testRuns) {
+    const r = ranCases.filter((c) => c.file === cc.file);
+    if (!r.length || r.some((c) => c.status !== "pass")) cc = null;
+  }
   if (cc) {
     out[item.id] = {
       folder: item.folder,
@@ -123,8 +171,21 @@ for (const item of index) {
   }
 
   if (testRuns) {
-    const r = byRun(files, item.scenarios, item.folder ?? ""), ev = Object.values(r.found).map((x) => /^\S+:\d+/.exec(x)?.[0]).find(Boolean);
-    out[item.id] = { folder: item.folder, total, covered: r.matched.length, method: r.matched.length ? "통과한 시험 이름 대응" : null, ...(ev && { evidence: ev }), matched: r.matched, unmatched: r.unmatched, found: r.found, testFiles: files };
+    const r = byRun(files, item.scenarios, item.folder ?? ""),
+      ev = Object.values(r.found)
+        .map((x) => /^\S+:\d+/.exec(x)?.[0])
+        .find(Boolean);
+    out[item.id] = {
+      folder: item.folder,
+      total,
+      covered: r.matched.length,
+      method: r.matched.length ? "통과한 시험 이름 대응" : null,
+      ...(ev && { evidence: ev }),
+      matched: r.matched,
+      unmatched: r.unmatched,
+      found: r.found,
+      testFiles: files,
+    };
     continue;
   }
 

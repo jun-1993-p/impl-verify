@@ -180,7 +180,7 @@ node scripts/make-maps.mjs work/maps.json   # work/system.html
 | T04 주문 상태 | 사례 파일로 전부 시험 | 일치 |
 | T05 환불 | 구현 폴더가 없음 | 확인 불가 |
 
-pytest 없이 스크립트만 확인하려면 `node --test tests/*.test.mjs`를 실행합니다.
+pytest 없이 스크립트만 확인하려면 `node --test tests/*.test.mjs`를 실행합니다. 스크립트를 고친 뒤에는 `npx prettier@3.10.3 --write scripts tests`로 형식을 맞춥니다. 둘 다 PR마다 CI가 확인합니다.
 
 ## 결과에 묻기
 

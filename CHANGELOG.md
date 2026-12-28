@@ -2,6 +2,12 @@
 
 정식 출시 전이라 0.1대 번호를 씁니다.
 
+## 다음 판
+
+- CI를 저장소 맨 위로 옮김. 합친 뒤로 돌지 않던 시험이 다시 돎. 스크립트 시험과 형식 확인을 더함
+- `scripts/`와 `tests/`의 형식을 Prettier로 맞춤. 동작은 같음
+- 결과 화면에 시험 코드를 넣지 못하면 바로 알림
+
 ## 0.4.0 (2026-12-28)
 
 - 이름을 `impl-verify`에서 `spec-atlas`로 바꿈. 부르는 이름은 `/spec-atlas`, 결과 폴더는 `~/spec-atlas-results`, 환경 변수는 `SPEC_ATLAS_DIR`(전 `IMPL_VERIFY_ATLAS`)

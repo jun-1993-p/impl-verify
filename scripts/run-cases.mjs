@@ -70,7 +70,11 @@ async function runOne(caseDir) {
   const cwd = spec.cwd ? path.resolve(caseDir, spec.cwd) : caseDir;
   const run = await runCommand(spec.command, cwd);
   if (!run.ok) {
-    return { name, status: "분석기 실패", detail: run.error ?? `종료 코드 ${run.code}: ${run.stderr.trim().slice(0, 500)}` };
+    return {
+      name,
+      status: "분석기 실패",
+      detail: run.error ?? `종료 코드 ${run.code}: ${run.stderr.trim().slice(0, 500)}`,
+    };
   }
   let actual;
   try {

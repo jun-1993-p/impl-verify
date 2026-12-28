@@ -212,7 +212,7 @@ Python 예제(`test/fixtures/python_sample`, Dart와 섞인 `polyglot_sample`)�
 - 테스트 틀은 모든 도구 프로세스에 닫힌 곳(`127.0.0.1:9`)을 가리키는 `PUB_HOSTED_URL`, Go 모듈 프록시(`GOPROXY`)와 HTTP 프록시(`HTTP_PROXY`, `HTTPS_PROXY`)를 줘요(`test/harness.ts`의 `CHILD_NETWORK_TRAP`). 자식이 pub, go 명령이나 표준 HTTP 클라이언트로 패키지를 받으려 하면 연결이 거절돼 색인이 실패해요. 날 소켓까지는 막지 못해요.
 - scip-dart가 네트워크를 쓰지 않는다는 근거: 색인기는 `pub get`을 대신 돌리지 않고(위 "색인은 저장소를 바꾸지 않아요"), scip-dart는 이미 있는 `.dart_tool/package_config.json`이 가리키는 로컬 패키지 캐시의 소스를 Dart 분석기로 읽기만 해요(패키지를 받는 일은 `pub get`의 몫이에요). `dart pub global run`은 활성화해 둔 패키지를 로컬에서 돌려요. 위 덫을 단 채로 모든 테스트의 색인이 통과해요.
 
-CI(`.github/workflows/ci.yml`)는 Linux(ubuntu), Windows, macOS 세 곳에서 같은 검사를 돌려요. 정답은 OS별로 나누지 않아요.
+CI(저장소 맨 위의 `.github/workflows/ci.yml`)는 Linux(ubuntu), Windows, macOS 세 곳에서 같은 검사를 돌려요. 정답은 OS별로 나누지 않아요.
 
 hijo_app(커밋 7ba0197)의 check 답과 `map`이 그린 지도가 옛 코드 지도(hijo_app PR #188의 `scripts/code-map/build.mjs`, 지금은 지움)와 같은지는 따로 봐요(Flutter SDK 필요, 2분쯤). 저장소를 임시 폴더로 clone해서 쓰니 원래 저장소는 바뀌지 않아요. 옛 스크립트는 `HIJO_APP_REPO`의 기록(커밋 `47dbba6`)에서 꺼내 같은 사본에 돌려 비교해요. 다른 점 두 가지는 테스트에 이유와 함께 적혀 있어요(`test/hijo_app/hijo_app.verify.ts`): 리뷰 후보에 `test_flow.dart` 하나가 더 나오고, 테스트 열에서 barrel에만 들고 테스트가 이름을 쓰지 않는 파일(`hijo_pairs.dart`)이 "묶음 경유" 대신 "없음"이에요.
 
