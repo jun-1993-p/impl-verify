@@ -349,7 +349,11 @@
       .seg button + button {
         border-left: 1px solid var(--line);
       }
-      .seg button:hover {
+      .seg button[aria-pressed="true"] {
+        background: var(--route);
+        color: var(--on);
+      }
+      .seg button:not([aria-pressed="true"]):hover {
         background: var(--tint);
       }
       #ars {
@@ -1100,7 +1104,12 @@
       const BAR = {
         flow: `<button class="b" data-play="">▶ 흐름 따라가기</button><span class="soft">칸을 누르면 이어지는 길만 남습니다. Ctrl과 휠로 확대합니다.</span>`,
         code: X
-          ? `${
+          ? `<span class="seg" role="group" aria-label="보기">${[
+              ["flat", "평면"],
+              ["relief", "입체"],
+            ]
+              .map(([k, t]) => `<button data-turn="${k}">${t}</button>`)
+              .join("")}</span>${
               X.fns.length
                 ? `<span class="seg" role="group" aria-label="펼침 정도">${[
                     ["g", "폴더"],
@@ -1120,7 +1129,7 @@
                     .map(([k, t]) => `<label><input type="checkbox" data-k="${k}" checked> ${t}</label>`)
                     .join("")
                 : ""
-            }<span id="hint" class="soft">휠로 확대, 끌어서 이동합니다.</span><span id="ars"></span>`
+            }<span id="tall" class="soft" hidden>높을수록 여러 곳에서 씁니다.</span><span id="hint" class="soft">휠로 확대, 끌어서 이동합니다.</span><span id="ars"></span>`
           : "",
         check: "",
         wiki: "",
@@ -1404,10 +1413,17 @@
             E.canvas = c;
             E.fit();
           } else E.draw();
+          turned();
           $("ars").innerHTML = E.areas.map(([a, c]) => `<i style="background:${c}"></i>${h(a)}`).join(" ");
           cv.scrollTo(0, 0);
         } else if (t === "check") cv.innerHTML = checkPage();
         filt();
+      }
+      function turned() {
+        document
+          .querySelectorAll("[data-turn]")
+          .forEach((b) => b.setAttribute("aria-pressed", b.dataset.turn === E.mode()));
+        $("tall").hidden = E.mode() !== "relief";
       }
       function filt() {
         document.querySelectorAll("#fl button").forEach((b) => b.setAttribute("aria-pressed", b.dataset.v === flt));
@@ -1579,7 +1595,14 @@
           "조건이 많은 함수",
           "MATCH (f:Function) WHERE NOT f.tool\nRETURN f, f.conditions ORDER BY f.conditions DESC LIMIT 10",
         ],
-      ];
+        ["지도의 칸", "MATCH (n:칸)\nRETURN n LIMIT 20"],
+        // 이 결과에 없는 것을 묻는 보기는 뺌
+      ].filter(
+        ([, x]) =>
+          (X?.fns.length || !x.includes(":Function")) &&
+          (all.length || !x.includes(":Task")) &&
+          (X || !x.includes(":Folder")),
+      );
       function askPage(k) {
         if (k === "ask") k = past;
         else past = k;
@@ -1852,6 +1875,9 @@
           l.forEach(E.reveal);
           E.show("set", l);
           E.fit(l);
+        } else if ((x = c("[data-turn]"))) {
+          E.turn(x.dataset.turn);
+          turned();
         } else if ((x = c("[data-lv]"))) E.level(x.dataset.lv);
         else if ((x = c("[data-s]"))) {
           go(x.dataset.s || tab);

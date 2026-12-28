@@ -422,7 +422,7 @@ const fill = {
   DATA: rows,
   VIEW: J(VIEW),
   ASK: `const CY=${part("cypher.mjs", "cypher,kindOf")},FD=${part("find.mjs", "docs,words,near,mix,meanRows,unpack,world,SCHEMA")};`,
-  EXPLORER: readFileSync(path.join(here, "explorer.js"), "utf8"),
+  EXPLORER: ["relief.js", "explorer.js"].map((f) => readFileSync(path.join(here, f), "utf8")).join("\n"),
 };
 writeFileSync(
   out,
