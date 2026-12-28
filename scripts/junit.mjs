@@ -21,7 +21,7 @@ export function parseJUnit(xml) {
 }
 
 export const isTestFile = (f) => /([._-](test|spec)s?\.(?!json$|ya?ml$|md$|txt$|snap$|xml$|csv$)[a-z]+$)|((^|\/)test_[^/]+\.py$)|((Test|Tests|TestCase|IT|Spec)\.(java|kt|cs|scala|swift|php|groovy)$)/.test(f.replace(/\\/g, "/"));
-const SKIP = new Set(["node_modules", "dist", ".git", ".venv", "venv", "__pycache__", "target", "build", "vendor", ".gitnexus", ".tox"]);
+const SKIP = new Set(["node_modules", "dist", ".git", ".venv", "venv", "__pycache__", "target", "build", "vendor", ".tox"]);
 export function* walkFiles(dir, base = dir) { for (const e of readdirSync(dir, { withFileTypes: true })) { if (SKIP.has(e.name)) continue; const p = path.join(dir, e.name); if (e.isDirectory()) yield* walkFiles(p, base); else if (e.isFile()) yield path.relative(base, p).replace(/\\/g, "/"); } }
 
 // 결과에 파일이 없으면 classname(tests.pay.test_x.TestA, com.a.FooTest)으로 찾습니다. 하나로 정해지지 않으면 비워 둡니다.

@@ -1,0 +1,264 @@
+#!/usr/bin/env node
+// 코드의 실제 흐름을 뽑고, 지도의 선이 그 흐름과 맞는지 검사합니다. 대상 코드를 고치지 않습니다.
+//   색인:  node flow.mjs index <대상> --db <작업 폴더>/flow.db        호출 관계(code-atlas)
+//   보기:  node flow.mjs show  <대상> --db .. --fn a.ts#함수,b.py#함수   조건마다 참/거짓일 때 가는 줄, 부르는 함수, 불리는 곳
+//   검사:  node flow.mjs check <대상> --db .. --maps logic.json,in-a.json [--write] [--missing]
+//          --write: 증명된 선에 proof를, 증명하지 못한 선에 inferred: true를 적음   --missing: 지도에 없는 조건을 모두 나열
+// 호출은 code-atlas(Dart, Python, JS/TS, Go)가 찾고, 조건의 흐름은 Tree-sitter 문법 나무에서 직접 만듭니다.
+// 문법 노드의 이름 모양(if_*, *_switch_*, return_* 등)으로 읽으므로 언어마다 따로 만든 규칙이 없습니다.
+// 선이 "증명됨": 코드에서 앞 칸의 줄을 지난 뒤, 다른 칸을 거치지 않고 뒤 칸의 줄에 닿는 길이 있음(호출로 들어가거나 함수에서 돌아온 뒤 포함).
+// 한계: 길이 있다는 것까지만 봄. 화면 클릭 같은 사건, 객체에 담아 넘긴 함수, 값 때문에 실제로는 못 가는 길은 가리지 못함.
+import { spawnSync } from "node:child_process";
+import { existsSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
+import { createRequire } from "node:module";
+import os from "node:os";
+import path from "node:path";
+import { fileURLToPath, pathToFileURL } from "node:url";
+
+// ── 도구 준비. 처음 한 번만 받아 사용자 폴더에 두고 다시 씀
+export const ATLAS = { repo: "https://github.com/jun1734/code-atlas", commit: "859fdacfc313ad0511697a9c33447959071457e7" };
+export function atlasDir() {
+  if (process.env.IMPL_VERIFY_ATLAS) return path.resolve(process.env.IMPL_VERIFY_ATLAS);
+  if (+process.versions.node.split(".")[0] < 24) throw Error(`Node.js 24 이상이 필요함 (지금 ${process.version})`);
+  const home = path.join(os.homedir(), ".impl-verify", "tools"), dir = path.join(home, `code-atlas-${ATLAS.commit.slice(0, 7)}`);
+  if (existsSync(path.join(dir, "ready"))) return dir;
+  const tmp = `${dir}.tmp-${process.pid}`, sh = (c, a, cwd) => { const r = spawnSync(c, a, { cwd, encoding: "utf8", shell: c === "npm" && process.platform === "win32" }); if (r.status) throw Error(`${c} ${a[0]} 실패: ${`${r.stderr}${r.stdout}`.slice(-600)}`); };
+  mkdirSync(home, { recursive: true }); process.stderr.write("code-atlas를 처음 한 번 받는 중\n");
+  try { sh("git", ["clone", "--quiet", ATLAS.repo, tmp]); sh("git", ["checkout", "--quiet", ATLAS.commit], tmp); sh("npm", ["ci", "--silent", "--omit=dev"], tmp); writeFileSync(path.join(tmp, "ready"), ATLAS.commit); rmSync(dir, { recursive: true, force: true }); renameSync(tmp, dir); }
+  catch (e) { rmSync(tmp, { recursive: true, force: true }); throw e; }
+  return dir;
+}
+
+const GRAMMAR = { ts: "typescript", mts: "typescript", cts: "typescript", tsx: "tsx", js: "tsx", jsx: "tsx", mjs: "tsx", cjs: "tsx", py: "python", go: "go", dart: "dart", java: "java", rs: "rust", rb: "ruby", php: "php", cs: "c_sharp", c: "c", h: "c", cc: "cpp", cpp: "cpp", hpp: "cpp", swift: "swift" };
+
+// ── 문법 노드의 종류. 이름 모양으로만 가림
+const T = {
+  fn: /^(function|method|constructor|lambda|closure|arrow|getter|setter|func|local_function|generator_function|anonymous_function|singleton_method)(_(declaration|definition|expression|item|literal|function|statement|creation_expression|declaration_statement))*$|^(function_item|func_literal|arrow_function|singleton_method|method)$/,
+  if: /^(if|if_statement|if_expression|if_modifier)$/, unless: /^(unless|unless_modifier|guard_statement)$/, elif: /^(elif_clause|elsif|else_if_clause)$/,
+  loop: /^(for|while|until|do|loop|repeat|foreach|enhanced_for|for_in|for_range|for_each|repeat_while)(_loop)?(_statement|_expression|_modifier)?$/,
+  sw: /^((expression_|type_)?switch|match|select|case|case_match)(_statement|_expression)?$/,
+  arm: /^(switch_case|switch_default|case_clause|expression_case|type_case|communication_case|default_case|match_arm|switch_statement_case|switch_statement_default|switch_block_statement_group|switch_rule|when|in_clause|switch_section|switch_entry|case_statement|default_statement|match_conditional_expression|match_default_expression|switch_expression_arm|switch_expression_case)$/,
+  fall: /^(switch_case|switch_default|switch_statement_case|switch_statement_default|switch_block_statement_group|case_statement|default_statement)$/,
+  try: /^(try|try_statement|try_with_resources_statement|begin|do_catch_statement)$/, catch: /^(catch|except|except_group|rescue|catch_clause|except_clause|except_group_clause|catch_block)$/, fin: /^(finally|finally_clause|ensure|finally_block)$/,
+  ret: /^return(_statement|_expression)?$/, thr: /^(throw|raise|rethrow)(_statement|_expression)?$/, brk: /^break(_statement|_expression)?$/, cont: /^(continue|next)(_statement|_expression)?$/,
+  tern: /^(ternary_expression|conditional_expression|conditional|if_expression|match_expression|switch_expression)$/,
+  block: /^(block|statement_block|statement_list|statements|function_body|compound_statement|body_statement|then|else|else_clause|suite|do_block|declaration_list|program|module|source_file|translation_unit|compilation_unit|switch_block|control_structure_body)$/,
+  skip: /comment|^(import|package|export_clause|interface|type_alias|class|enum|struct|trait|impl|abstract_class|ambient|extension|mixin)(_|$)/,
+};
+const kids = (n) => n.namedChildren.filter((c) => c && !/comment/.test(c.type));
+const field = (n, f) => n.childForFieldName(f), fields = (n, f) => n.childrenForFieldName(f).filter((c) => c && c.isNamed);
+const isFn = (n) => (T.fn.test(n.type) && !!(field(n, "body") ?? kids(n).find((c) => /body|block/.test(c.type)))) || (n.type === "function_body" && !!n.parent && !T.fn.test(n.parent.type));
+const short = (s, n = 90) => { const t = s.replace(/\s+/g, " ").trim(); return t.length > n ? `${t.slice(0, n - 1)}…` : t; };
+
+function nameNode(n) {
+  if (n.type === "function_body") { let s = n.previousNamedSibling; while (s && !/signature/.test(s.type)) s = s.previousNamedSibling; const f = (x) => field(x, "name") ?? kids(x).map(f).find(Boolean); return s ? f(s) ?? null : null; }
+  const own = field(n, "name"); if (own) return own;
+  const d = field(n, "declarator"); if (d) { let x = d; while (field(x, "declarator")) x = field(x, "declarator"); return x; }
+  let p = n.parent; while (p && /parenthesized|^(as|satisfies)_expression|expression_list|^await/.test(p.type)) p = p.parent;
+  if (!p || /argument/.test(p.type)) return null;
+  const x = field(p, "name") ?? field(p, "key") ?? field(p, "left") ?? field(p, "property"); if (!x) return null;
+  return /expression_list/.test(x.type) ? kids(x)[0] : field(x, "property") ?? x;
+}
+
+// 파일 하나의 함수와 흐름. 함수마다 칸(atom)과 칸 사이의 길
+function flowsOf(root, file) {
+  const fns = [];
+  const pos = (p) => [p.row + 1, p.column];
+  function make(node, outer) {
+    const top = !outer, nn = top ? null : nameNode(node), callee = !top && !nn && node.parent?.parent ? (field(node.parent.parent, "function") ?? field(node.parent.parent, "name")) : null;
+    const fn = { file, name: top ? "(파일 맨 위)" : nn?.text ?? (callee ? `${short(callee.text.split(".").at(-1), 24)} 콜백` : "(이름 없음)"), nameLine: nn ? nn.startPosition.row + 1 : null, named: !!nn, arg: !top && /argument/.test(node.parent?.type ?? "") ? (field(node.parent.parent, "function") ?? field(node.parent.parent, "name") ?? node.parent.parent)?.endPosition && pos((field(node.parent.parent, "function") ?? field(node.parent.parent, "name") ?? node.parent.parent).startPosition) : null, s: pos((node.type === "function_body" ? node.previousNamedSibling ?? node : node).startPosition), e: pos(node.endPosition), outer, atoms: [], top };
+    fns.push(fn);
+    const atom = (kind, a, b, text) => { const x = { fn, kind, s: pos(a), e: pos(b), text: short(text ?? ""), out: [] }; fn.atoms.push(x); return x; };
+    const link = (a, to, k) => { if (to && !a.out.some((o) => o.to === to && o.k === k)) a.out.push({ to, k }); return a; };
+    fn.entry = { fn, kind: "entry", s: fn.s, e: fn.s, text: fn.name, out: [] }; fn.exit = { fn, kind: "exit", s: fn.e, e: fn.e, text: "", out: [] };
+    // 값 안에 든 조건식(a ? b : c)을 뒤에서부터 풀어 냄
+    const inner = (n) => { const out = []; const go = (x) => { for (const c of kids(x)) { if (isFn(c)) continue; if (T.tern.test(c.type)) out.push(c); else go(c); } }; go(n); return out; };
+    const wrap = (n, to, c, k = "seq") => { const a = atom("stmt", n.startPosition, n.endPosition, n.text); link(a, to, k); if (c.thr) for (const h of c.thr) link(a, h, "오류"); return inner(n).reverse().reduce((next, t) => build(t, next, { ...c, value: true }), a); };
+    const seq = (list, next, c) => list.filter((x) => !T.skip.test(x.type)).reduceRight((n, x) => build(x, n, c), next);
+    const content = (n) => { const b = field(n, "body") ?? field(n, "consequence"); return b ? fields(n, "body").length > 1 ? fields(n, "body") : [b] : kids(n); };
+    const cond = (n, c) => { const a = atom("cond", n.startPosition, n.endPosition, n.text); if (c.thr) for (const h of c.thr) link(a, h, "오류"); return a; };
+    function build(n, next, c) {
+      const t = n.type, one = kids(n);
+      if (T.skip.test(t) || (isFn(n) && !c.value)) return next;
+      if (T.block.test(t)) return seq(content(n), next, c);
+      if (/^labeled_/.test(t) && one.length) { const l = one[0].text, b = one.at(-1); return build(b, next, { ...c, labels: { ...c.labels, [l]: { brk: next } }, label: l }); }
+      if (/^(expression_statement|parenthesized_expression|parenthesized_statements|export_statement)$/.test(t) && one.length === 1 && (T.tern.test(one[0].type) || T.loop.test(one[0].type) || T.ret.test(one[0].type) || T.thr.test(one[0].type) || T.brk.test(one[0].type) || T.cont.test(one[0].type) || T.sw.test(one[0].type) || /^(try|begin|unless|if)/.test(one[0].type))) return build(one[0], next, c);
+      if (T.if.test(t) || T.unless.test(t) || T.elif.test(t) || (T.tern.test(t) && !T.sw.test(t))) {
+        const pyTern = t === "conditional_expression" && !field(n, "consequence") && one.length === 3 && /^\s*if\b/.test(n.text.slice(one[0].endIndex - n.startIndex));
+        const alt = fields(n, "alternative"), yes = pyTern ? [one[0]] : fields(n, "consequence").length ? fields(n, "consequence") : /modifier/.test(t) ? [field(n, "body")] : null;
+        const q = pyTern ? one[1] : field(n, "condition") ?? one.find((x) => !yes?.some((y) => y.id === x.id) && !alt.some((y) => y.id === x.id)), rest = one.filter((x) => x.id !== q?.id && x.endIndex > (q?.endIndex ?? 0));
+        const body = yes ?? (rest[0] ? [rest[0]] : []), no = pyTern ? [one[2]] : yes || alt.length ? alt : rest.slice(1), v = (x, to) => (c.value && !T.block.test(x.type) && !T.tern.test(x.type) ? wrap(x, to, c) : build(x, to, c));
+        const a = cond(q ?? n, c), flip = T.unless.test(t), els = no.reduceRight((f, x) => { if (T.elif.test(x.type)) { const e = build(x, next, c); e.no = f; const last = e; const i = last.out.findIndex((o) => o.k === "거짓"); if (i >= 0) last.out[i] = { to: f, k: "거짓" }; return e; } return v(x, next); }, next);
+        link(a, body.reduceRight((to, x) => v(x, to), next), flip ? "거짓" : "참"); link(a, els, flip ? "참" : "거짓");
+        const init = field(n, "initializer"); return init ? wrap(init, a, c) : a;
+      }
+      if (T.loop.test(t)) {
+        const body = field(n, "body") ?? one.at(-1), isDo = /^(do|repeat)/.test(t) && !/^do_block/.test(t), q = field(n, "condition"), forever = /^loop/.test(t) || (one.length === 1 && /^for/.test(t)) || /^\(?\s*(true|True|1)\s*\)?$/.test(q?.text ?? "");
+        const a = isDo && q ? atom("cond", q.startPosition, q.endPosition, q.text) : atom("cond", n.startPosition, body.startIndex > n.startIndex ? (body.previousSibling ?? body).endPosition : n.startPosition, n.text.slice(0, Math.max(0, body.startIndex - n.startIndex)) || "반복");
+        const d = { ...c, brk: next, cont: a, label: undefined, labels: c.label ? { ...c.labels, [c.label]: { brk: next, cont: a } } : c.labels }, b = build(body, a, d);
+        link(a, b, "참"); if (!forever) link(a, next, "거짓"); return isDo ? b : a;
+      }
+      if (T.sw.test(t)) {
+        const arms = []; const find = (x, d) => { for (const y of kids(x)) if (T.arm.test(y.type)) arms.push(y); else if (d) find(y, d - 1); }; find(n, 2);
+        const b0 = arms[0], a = atom("cond", n.startPosition, b0 ? (field(n, "body")?.startPosition ?? b0.startPosition) : n.endPosition, n.text.slice(0, b0 ? (field(n, "body")?.startIndex ?? b0.startIndex) - n.startIndex : undefined));
+        const d = { ...c, brk: next }; let after = next, hasElse = false;
+        for (const m of [...arms].reverse()) {
+          const drop = new Set([...["value", "pattern", "condition", "alternative_pattern"].flatMap((f) => fields(m, f)).map((x) => x.id)]), b = fields(m, "body").length ? fields(m, "body") : fields(m, "consequence").length ? fields(m, "consequence") : /match_arm|expression_arm|expression_case/.test(m.type) && fields(m, "value").length && field(m, "pattern") ? fields(m, "value") : kids(m).filter((x) => !drop.has(x.id) && !/pattern|label|case_builtin/.test(x.type));
+          const isDef = /default|else/.test(m.type) || /^(default|_|else)\b/.test(m.text.trim()) || /^case\s+_/.test(m.text.trim()); hasElse ||= isDef;
+          const to = b.filter((x) => !T.skip.test(x.type)).reduceRight((nx, x) => (c.value && !/statement|block/.test(x.type) ? wrap(x, nx, d) : build(x, nx, d)), T.fall.test(m.type) ? after : next);
+          link(a, to, isDef ? "그 밖" : `값 ${short(m.text.split(/:|=>|\n|\{/)[0].replace(/^(case|when)\s+/, ""), 30)}`); if (T.fall.test(m.type)) after = to;
+        }
+        if (!hasElse) link(a, next, "그 밖"); return a;
+      }
+      if (T.try.test(t)) {
+        const f = one.find((x) => T.fin.test(x.type)), end = f ? seq(content(f), next, c) : next, hs = [];
+        one.forEach((x, i) => { if (!T.catch.test(x.type)) return; const own = content(x).filter((y) => /block|body|statement|then/.test(y.type)); hs.push(seq(own.length ? own : one[i + 1] && T.block.test(one[i + 1].type) ? [one[i + 1]] : [], end, c)); });
+        const body = field(n, "body") ? [field(n, "body")] : one.filter((x) => !T.catch.test(x.type) && !T.fin.test(x.type) && !T.catch.test(x.previousNamedSibling?.type ?? ""));
+        return body.reduceRight((to, x) => build(x, to, { ...c, thr: hs.length ? hs : f ? [end] : c.thr }), end);
+      }
+      if (T.ret.test(t)) return wrap(n, fn.exit, c, "반환");
+      if (T.thr.test(t)) { const a = atom("stmt", n.startPosition, n.endPosition, n.text); for (const h of c.thr ?? [fn.exit]) link(a, h, "오류"); return a; }
+      if (T.brk.test(t) || T.cont.test(t)) { const b = T.brk.test(t), l = one[0] && c.labels?.[one[0].text]; const a = atom("stmt", n.startPosition, n.endPosition, n.text); return link(a, (b ? l?.brk ?? c.brk : l?.cont ?? c.cont) ?? next, "seq"); }
+      const b = field(n, "body"); if (b && !c.value && T.block.test(b.type)) { const a = atom("stmt", n.startPosition, b.startPosition, n.text.slice(0, b.startIndex - n.startIndex)); return link(a, build(b, next, c), "seq"); } // with, using 등
+      return wrap(n, next, c);
+    }
+    const body = top ? node : node.type === "function_body" ? node : field(node, "body") ?? kids(node).find((c) => /body|block/.test(c.type)), stmts = T.block.test(body.type) && !(node.type === "function_body" && !kids(body).some((x) => T.block.test(x.type)));
+    link(fn.entry, stmts ? seq(kids(body), fn.exit, {}) : (node.type === "function_body" ? kids(body) : [body]).reduceRight((nx, x) => (T.tern.test(x.type) ? build(x, nx, { value: true }) : wrap(x, nx, {}, nx === fn.exit ? "반환" : "seq")), fn.exit), "seq");
+    const walk = (x) => { for (const y of kids(x)) if (isFn(y)) make(y, fn); else walk(y); }; walk(node);
+    return fn;
+  }
+  make(root, null);
+  // 이름 바로 뒤에 괄호가 오는 곳. 같은 파일 안쪽 함수의 호출을 찾을 때 씀
+  const names = [], src = root.text, go = (n) => { if (/identifier$|^constant$/.test(n.type)) { const after = /^\s*(<[^<>()]*>)?\s*\(/.test(src.slice(n.endIndex - root.startIndex, n.endIndex - root.startIndex + 80)), dot = /(\.|->|::)\s*$/.test(src.slice(Math.max(0, n.startIndex - root.startIndex - 4), n.startIndex - root.startIndex)); if (after) names.push({ name: n.text, at: pos(n.startPosition), dot }); } for (const c of kids(n)) go(c); }; go(root);
+  return { fns, names };
+}
+
+const cmp = (a, b) => a[0] - b[0] || a[1] - b[1], holds = (x, p) => cmp(x.s, p) <= 0 && cmp(p, x.e) < 0, size = (x) => (x.e[0] - x.s[0]) * 1000 + x.e[1] - x.s[1];
+const innermost = (list, p) => list.filter((x) => holds(x, p)).sort((a, b) => size(a) - size(b))[0];
+
+export async function openFlow(target, dbFile) {
+  const dir = atlasDir(), req = createRequire(path.join(dir, "package.json")), { Parser, Language } = await import(pathToFileURL(req.resolve("web-tree-sitter")));
+  await Parser.init(); const root = path.resolve(target), parsers = {}, cache = new Map();
+  const grammars = async (files) => { for (const f of files) { const g = GRAMMAR[f.split(".").at(-1)]; if (g && !parsers[g]) { const p = new Parser(); p.setLanguage(await Language.load(req.resolve(`@repomix/tree-sitter-wasms/out/tree-sitter-${g}.wasm`))); parsers[g] = p; } } };
+  let db = null, roles = new Map(); if (dbFile) { const { DatabaseSync } = await import("node:sqlite"); db = new DatabaseSync(dbFile, { readOnly: true }); for (const r of db.prepare("SELECT path, role FROM files").all()) roles.set(r.path, r.role); await grammars([...roles.keys()]); }
+  const isTest = (f) => (roles.has(f) ? roles.get(f) === "test" : /(^|[/._-])(test|tests|spec|__tests__)([/._-]|$)/.test(f));
+  const file = (f) => { if (cache.has(f)) return cache.get(f); const g = parsers[GRAMMAR[f.split(".").at(-1)]], p = path.join(root, f); let r = null; if (g && existsSync(p)) { const t = g.parse(readFileSync(p, "utf8")); r = flowsOf(t.rootNode, f); } cache.set(f, r); return r; };
+  const at = (f, p) => { const r = file(f); if (!r) return null; const fn = innermost(r.fns, p) ?? r.fns[0]; return innermost(fn.atoms, p) ?? null; };
+  const fnOf = (f, name, line) => file(f)?.fns.filter((x) => x.name === name && x.nameLine !== null && Math.abs(x.nameLine - line) <= 1)[0];
+  const Q = db && { out: db.prepare("SELECT r.line, r.col, s.name, s.line AS sl, g.path FROM relations r JOIN files f ON f.id=r.from_file_id JOIN symbols s ON s.key=r.to_symbol_key JOIN files g ON g.id=s.file_id WHERE r.kind='call' AND f.path=?"), in: db.prepare("SELECT r.line, r.col, r.kind, f.path, f.role FROM relations r JOIN files f ON f.id=r.from_file_id JOIN symbols s ON s.key=r.to_symbol_key JOIN files g ON g.id=s.file_id WHERE g.path=? AND s.name=? AND s.line=? AND r.doc=0 AND r.declaring=0 AND r.kind<>'import'") };
+  // 칸마다 부르는 함수. 색인에 있는 호출 + 같은 파일 안쪽 함수
+  const done = new Set(), callsOf = new Map(), callersOf = new Map();
+  const join = (a, fn) => { if (!a || !fn) return; if (!callsOf.has(a)) callsOf.set(a, new Set()); callsOf.get(a).add(fn); if (!callersOf.has(fn)) callersOf.set(fn, new Set()); callersOf.get(fn).add(a); };
+  function calls(f) {
+    if (done.has(f)) return; done.add(f); const r = file(f); if (!r) return; const seen = new Set();
+    for (const c of Q?.out.all(f) ?? []) { const fn = fnOf(c.path, c.name, c.sl + 1); if (fn) { seen.add(`${c.line + 1}:${c.col}`); join(at(f, [c.line + 1, c.col]), fn); } }
+    for (const n of r.names) { if (n.dot || seen.has(n.at.join(":"))) continue; let scope = innermost(r.fns, n.at) ?? r.fns[0], hit; for (; scope && !hit; scope = scope.outer) hit = r.fns.find((x) => x.outer === scope && x.name === n.name); if (hit && hit.nameLine !== n.at[0]) join(at(f, n.at), hit); }
+  }
+  // 객체에 담아 넘긴 함수(x.plan())는 색인이 잇지 못함. 저장소에 그 이름의 안쪽 함수가 하나뿐이거나,
+  // 부르는 파일에서 가져오기로 두 번 안에 닿는 가장 가까운 파일들에 하나뿐일 때만 이름으로 이음.
+  // 인자로 넘긴 함수(콜백)도 언제 불리는지 모르므로 여기서만 이음. 둘 다 증명으로는 치지 않음
+  let loose = null;
+  const byName = () => { if (loose) return loose; const L = { out: new Map(), in: new Map() }, fs = [...roles.keys()].filter((f) => !isTest(f) && file(f)), at0 = new Map(); for (const f of fs) for (const x of file(f).fns) if (x.named) at0.set(x.name, [...(at0.get(x.name) ?? []), x]);
+    const near = new Map(), next = db?.prepare("SELECT DISTINCT r.to_path AS p FROM relations r JOIN files f ON f.id=r.from_file_id WHERE r.kind='import' AND r.to_path IS NOT NULL AND f.path=?"), imports = (f) => near.get(f) ?? near.set(f, next ? next.all(f).map((x) => x.p) : []).get(f);
+    const pick = (f, n) => { const l = (at0.get(n) ?? []).filter((x) => x.outer && !x.outer.top); if (l.length < 2) return l[0]; let ring = [f]; const seen = new Set(ring); for (let i = 0; i < 2; i++) { ring = [...new Set(ring.flatMap(imports))].filter((x) => !seen.has(x)); for (const x of ring) seen.add(x); const h = l.filter((x) => ring.includes(x.file)); if (h.length) return h.length === 1 ? h[0] : null; } return null; };
+    const add = (a, fn) => { if (!a || callsOf.get(a)?.has(fn)) return; (L.out.get(a) ?? L.out.set(a, new Set()).get(a)).add(fn); (L.in.get(fn) ?? L.in.set(fn, new Set()).get(fn)).add(a); };
+    for (const f of fs) { calls(f); for (const x of file(f).fns) if (x.arg) add(at(f, x.arg), x); for (const n of file(f).names) { const fn = n.dot && pick(f, n.name); if (!fn || (fn.nameLine === n.at[0] && fn.file === f)) continue; add(at(f, n.at), fn); } }
+    return (loose = L); };
+  const callees = (a, names) => { calls(a.fn.file); const s = callsOf.get(a) ?? [], l = names && byName().out.get(a); return l ? [...s, ...l] : s; };
+  const users = (fn) => (Q && fn.nameLine ? Q.in.all(fn.file, fn.name, fn.nameLine - 1) : []);
+  const callers = (fn, names) => { calls(fn.file); for (const u of users(fn)) if (u.kind === "call") calls(u.path); return [...(callersOf.get(fn) ?? []), ...((names && byName().in.get(fn)) || [])].filter((a) => !isTest(a.fn.file)); };
+  return { root, db, file, at, callees, callers, users, isTest, grammars, roles };
+}
+
+// ── 지도 검사
+const EV = /^(?!spec:)(.+):(\d+)(?:-(\d+))?$/, where = (a) => `${a.fn.file}:${a.s[0]}`;
+export function checkMap(F, L) {
+  const places = {}, errors = [], notes = [], rows = [];
+  for (const n of L.nodes) {
+    const P = { atoms: new Set(), entries: new Set(), code: false }; places[n.id] = P;
+    for (const e of n.evidence ?? []) { const m = EV.exec(e); if (!m || !F.file(m[1])) continue; P.code = true; const r = F.file(m[1]), a = +m[2], b = +(m[3] ?? m[2]);
+      for (const f of r.fns) { if (f.top) continue; if ((f.nameLine ?? f.s[0]) >= a && (f.nameLine ?? f.s[0]) <= b) P.entries.add(f); }
+      const hit = r.fns.flatMap((f) => f.atoms.filter((x) => x.s[0] >= a && x.s[0] <= b && !(x.fn.top && [...P.entries].some((g) => g.file === m[1] && cmp(x.s, g.s) <= 0 && cmp(g.e, x.e) <= 0)))); for (const x of hit) P.atoms.add(x);
+      if (!hit.length && ![...P.entries].some((f) => f.file === m[1])) { const x = F.at(m[1], [a, 9999]) ?? r.fns.flatMap((f) => f.atoms).filter((x) => x.s[0] <= a && x.e[0] >= a).sort((x, y) => size(x) - size(y))[0]; if (x) P.atoms.add(x); } }
+    // 시험에서만 쓰는 함수를 실제 흐름으로 그리지 않도록
+    for (const f of new Set([...P.atoms].map((x) => { let g = x.fn; while (g.outer && !g.outer.top) g = g.outer; return g; }).filter((g) => !g.top))) { const u = F.users(f); if (!u.length || F.isTest(f.file) || !u.every((x) => x.role === "test")) continue; const why = L.external?.[`${f.file}#${f.name}`]; if (why) notes.push(`${f.name}은 저장소 안에서 시험만 부르지만 밖에서 부르는 함수로 적혀 있음: ${why}`); else errors.push(`칸 ${n.id}(${n.title}): ${f.name}은 시험에서만 쓰임 (${f.file}:${f.nameLine}). 실제로 쓰는 함수를 찾아 바꿀 것. 저장소 밖에서 부르는 공개 함수면 지도의 external에 이유를 적음`); }
+  }
+  // 한 줄에 조건과 그 결과가 함께 있으면(if (x) return y) 조건은 판단 칸, 결과는 나머지 칸의 것으로 봄
+  const core = Object.fromEntries(L.nodes.map((n) => { const a = [...places[n.id].atoms], c = a.filter((x) => x.kind === "cond"), s = a.filter((x) => x.kind !== "cond"); return [n.id, new Set(n.kind === "decision" ? (c.length ? c : a) : s.length ? s : a)]; }));
+  // 한 줄에 두 결과가 있으면(조건 ? A : B) 들어오는 선의 when이 가리키는 답 쪽 결과만 그 칸의 것으로 봄
+  const line = (c, outs) => { const got = new Set(), q = outs.map((o) => o.to); while (q.length) { const x = q.pop(); if (!x?.s || x.s[0] !== c.s[0] || x === c || got.has(x)) continue; got.add(x); q.push(...(x.out ?? []).map((o) => o.to)); } return got; };
+  for (const n of L.nodes) { if (n.kind === "decision") continue; const mine = new Set(), other = new Set();
+    for (const e of L.edges) { const m = e.to === n.id && /^(.+):(\d+) (.+)$/.exec(e.when ?? ""); if (!m) continue; for (const c of core[e.from] ?? []) if (c.kind === "cond" && c.fn.file === m[1] && c.s[0] === +m[2]) { for (const x of line(c, c.out.filter((o) => o.k === m[3]))) mine.add(x); for (const x of line(c, c.out.filter((o) => o.k !== m[3]))) other.add(x); } }
+    if ([...core[n.id]].some((x) => mine.has(x) && !other.has(x))) core[n.id] = new Set([...core[n.id]].filter((x) => !other.has(x))); }
+  // 이어진 조건을 "예/아니오" 두 길로 그린 판단에서는, 다른 칸의 결과로 바로 가는 갈래를 그 칸 것으로 침
+  const same = {}; for (const n of L.nodes) { const k = [...core[n.id]].map((x) => `${x.fn.file}:${x.s}:${x.e}`).sort().join(); if (k) (same[k] ??= []).push(n.title); }
+  for (const t of Object.values(same)) if (t.length > 1) errors.push(`칸 ${t.join(", ")}: 근거가 똑같은 줄이라 구분할 수 없음. 각 결과가 나오는 줄로 좁힐 것`);
+  // 앞 칸에서 뒤 칸까지. 함수에서 돌아가는 것은 2번, 들어가는 것은 deep번까지만 따라감
+  function find(A, B, block, errs = false, when = null, names = false, deep = 2) {
+    const goal = core[B.id], doors = places[B.id].entries, own = core[A.id], from = when ? [when.at] : [...own], wall = new Set(), seen = new Map(), queue = [];
+    if (block) for (const id of Object.keys(places)) if (id !== A.id && id !== B.id) for (const x of core[id]) if (!own.has(x) && !goal.has(x)) wall.add(x);
+    let found = null; const push = (x, up, down, p) => { const k = `${up}${down}`, was = seen.get(x) ?? new Set(); if (was.has(k)) return; seen.set(x, was.add(k)); queue.push([x, up, down, p]); };
+    const go = (to, up, down, p) => { if (goal.has(to)) found ??= p; else if (!wall.has(to)) push(to, up, down, p); };
+    const back = (fn, up, p) => { if (up > 1) return; for (const c of F.callers(fn, names)) { const q = [...p, { how: "돌아옴", at: c }]; if (goal.has(c) && !own.has(c)) { found ??= q; return; } for (const r of c.out) { if (r.k === "오류") continue; const z = c.kind === "cond" ? [...q, { how: "조건", at: c, k: r.k }] : q; if (r.to === c.fn.exit) back(c.fn, up + 1, z); else go(r.to, up + 1, 0, z); } } };
+    const step = (x, up, down, p, first) => {
+      if (!(when && first)) for (const f of F.callees(x, names)) { const q = [...p, { how: "호출", at: x, to: f }]; if (doors.has(f)) { found ??= q; return; } if (down < deep) push(f.entry, up, down + 1, q); }
+      for (const o of x.out) { if (when && first && o.k !== when.k) continue; if (o.k === "오류" && !errs && x.out.length > 1) continue; const q = first || x.kind === "cond" ? [...p, { how: x.kind === "cond" ? "조건" : "다음", at: x, k: o.k }] : p; if (o.to === x.fn.exit) { if (!down) back(x.fn, up, q); } else go(o.to, up, down, q); }
+    };
+    for (const x of from.length ? from : [...places[A.id].entries].map((f) => f.entry)) { step(x, 0, 0, [], true); if (found) return found; }
+    while (queue.length && !found) step(...queue.shift(), false);
+    return found;
+  }
+  const blind = [], by = Object.fromEntries(L.nodes.map((n) => [n.id, n])), bare = (t) => (/^\((.*)\)$/.exec(t)?.[1] ?? t), say = (p) => (p.length > 5 ? [...p.slice(0, 2), null, ...p.slice(-2)] : p).map((s) => (!s ? "…" : s.how === "호출" ? `${where(s.at)}에서 ${s.to.name} 호출` : s.how === "돌아옴" ? `${where(s.at)}로 돌아옴` : s.how === "조건" ? `${where(s.at)} (${short(bare(s.at.text), 60)}) ${s.k}` : where(s.at))).join(" → ");
+  for (const e of L.edges) {
+    const A = by[e.from], B = by[e.to], name = `${A.title} → ${B.title}${e.label ? ` [${e.label}]` : ""}`; if (!places[A.id].code || !places[B.id].code) { rows.push({ e, name, state: "코드 근거 없음" }); continue; }
+    let when = null; if (e.when) { const m = /^(.+):(\d+) (.+)$/.exec(e.when), c = m && [...core[e.from]].filter((x) => x.kind === "cond" && x.fn.file === m[1] && x.s[0] === +m[2]), hit = c?.find((x) => x.out.some((o) => o.k === m[3])); if (!hit) { rows.push({ e, name, state: "조건 틀림" }); errors.push(`선 ${name}: when "${e.when}"에 맞는 조건이 칸 근거에 없음${c?.length ? ` (그 줄의 답: ${c.flatMap((x) => x.out.map((o) => o.k)).join(", ")})` : ""}`); continue; } when = { at: hit, k: m[3] }; }
+    const p = find(A, B, true, false, when) ?? find(A, B, true, true, when); if (p) { if (A.kind === "decision" && !e.when) blind.push(name); rows.push({ e, name, state: "증명됨", proof: say(p), first: p[0]?.how === "조건" ? `${where(p[0].at)} ${p[0].k}` : "" }); continue; }
+    const via = find(A, B, false, true, when), back = !via && find(B, A, true);
+    if (via) { const ids = Object.entries(places).filter(([id, P]) => id !== A.id && id !== B.id && via.some((s) => core[id].has(s.at))).map(([id]) => by[id].title); rows.push({ e, name, state: "건너뜀", proof: say(via) }); errors.push(`선 ${name}: 바로 이어지지 않고 다른 칸을 거침${ids.length ? ` (${ids.join(", ")})` : ""}. 길: ${say(via)}`); }
+    else if (back) { rows.push({ e, name, state: "반대", proof: say(back) }); errors.push(`선 ${name}: 코드에서는 순서가 반대임. 길: ${say(back)}`); }
+    else if (when && (find(A, B, true) ?? find(A, B, true, true))) { rows.push({ e, name, state: "반대 답" }); errors.push(`선 ${name}: ${e.when}일 때는 닿지 않고 다른 답일 때 닿음. 라벨이나 when이 틀림`); }
+    else { const d = find(A, B, true, false, when, false, 6) ?? find(A, B, true, true, when, false, 6); if (d) { if (A.kind === "decision" && !e.when) blind.push(name); rows.push({ e, name, state: "증명됨", proof: say(d), first: d[0]?.how === "조건" ? `${where(d[0].at)} ${d[0].k}` : "" }); continue; }
+      const l = find(A, B, true, false, when, true, 6) ?? find(A, B, true, true, when, true, 6); rows.push(l ? { e, name, state: "이름으로만 이어짐", guess: say(l) } : { e, name, state: "증명 못 함" }); }
+    if (A.kind === "decision" && !e.when) blind.push(name);
+  }
+  // 판단의 두 답이 같은 조건의 같은 쪽으로만 증명되면 제목이나 근거가 잘못됐을 수 있음
+  for (const n of L.nodes) if (n.kind === "decision") { const g = {}; for (const r of rows) if (r.e.from === n.id && r.first) (g[r.first] ??= []).push(r.e.label || r.e.to); for (const [k, v] of Object.entries(g)) if (v.length > 1) notes.push(`판단 ${n.title}: 답 ${v.join(", ")}이 모두 ${k}에서 나옴. 제목과 근거 줄을 다시 볼 것`); }
+  const touched = new Set(Object.values(places).flatMap((P) => [...P.atoms].map((x) => x.fn)).filter((f) => !f.top)), all = [...touched].flatMap((f) => f.atoms.filter((x) => x.kind === "cond")), used = new Set(Object.values(places).flatMap((P) => [...P.atoms])), missing = all.filter((x) => !used.has(x));
+  notes.push(`지도에 나온 함수 ${touched.size}개의 조건 ${all.length}개 중 ${all.length - missing.length}개가 지도에 있음`);
+  if (blind.length) notes.push(`판단에서 나가는 선 ${blind.length}개에 when이 없어 라벨의 참/거짓은 확인하지 않음: ${blind.join(" / ")}`);
+  return { rows, errors, notes: [...new Set(notes)], missing };
+}
+
+// 폴더 사이의 연결: 파일마다 부르는 곳과 가져다 쓰는 곳
+export async function fileLinks(dbFile) {
+  const { DatabaseSync } = await import("node:sqlite"), db = new DatabaseSync(dbFile, { readOnly: true });
+  const files = db.prepare("SELECT path, role FROM files").all(), links = db.prepare("SELECT f.path AS a, COALESCE(g.path, r.to_path) AS b, SUM(r.kind='call') AS calls, COUNT(*) AS n FROM relations r JOIN files f ON f.id=r.from_file_id LEFT JOIN symbols s ON s.key=r.to_symbol_key LEFT JOIN files g ON g.id=s.file_id WHERE r.doc=0 AND (g.path IS NOT NULL OR r.to_path IS NOT NULL) GROUP BY 1,2").all().filter((x) => x.a !== x.b);
+  db.close(); return { files, links };
+}
+
+if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
+  const [mode, target, ...rest] = process.argv.slice(2), opt = (n) => { const i = rest.indexOf(n); return i < 0 ? null : rest[i + 1]; }, list = (s) => (s ?? "").split(",").map((x) => x.trim()).filter(Boolean), die = (m, c = 2) => { process.stderr.write(`${m}\n`); process.exit(c); };
+  const dbFile = opt("--db"); if (!["index", "show", "check"].includes(mode) || !target || (mode === "index" && !dbFile)) die("사용법: node flow.mjs index|show|check <대상> --db <flow.db> [--fn 파일#함수,..] [--maps a.json,b.json] [--write] [--missing]");
+  try {
+    if (mode === "index") {
+      const r = spawnSync(process.execPath, ["--no-warnings", path.join(atlasDir(), "src/cli.ts"), "index", path.resolve(target), "--db", path.resolve(dbFile)], { encoding: "utf8", maxBuffer: 1 << 28 });
+      if (r.status) die(`색인 실패: ${`${r.stderr}${r.stdout}`.slice(-1500)}`, 1);
+      const { files, links } = await fileLinks(dbFile); process.stdout.write(`호출 색인 완료: 파일 ${files.length}개, 파일 사이 연결 ${links.length}개\n`); if (r.stderr.trim()) process.stdout.write(`${r.stderr.trim().slice(0, 1500)}\n`);
+    } else {
+      const F = await openFlow(target, dbFile);
+      if (mode === "show") for (const x of list(opt("--fn"))) {
+        const [f, name] = x.split("#"); await F.grammars([f]); const r = F.file(f); if (!r) { process.stdout.write(`${f}: 읽을 수 없음(없는 파일이거나 모르는 언어)\n`); process.exitCode = 1; continue; }
+        const fns = r.fns.filter((g) => (name ? g.name === name : !g.top && (g.named || g.atoms.some((a) => a.kind === "cond")))); if (!fns.length) { process.stdout.write(`${x}: 함수를 찾지 못함\n`); process.exitCode = 1; }
+        for (const g of fns) { const up = F.callers(g, true), u = F.users(g); process.stdout.write(`${f}:${g.s[0]}-${g.e[0]} ${g.name}${u.length && u.every((z) => z.role === "test") ? "  ※ 시험에서만 쓰임" : ""}\n`); if (up.length) process.stdout.write(`  불리는 곳: ${up.slice(0, 8).map((a) => `${a.fn.name} ${where(a)}`).join(", ")}${up.length > 8 ? ` 외 ${up.length - 8}` : ""}\n`);
+          for (const a of [...g.atoms].sort((p, q) => cmp(p.s, q.s))) { const c = [...F.callees(a, true)]; if (a.kind === "cond") process.stdout.write(`  ${a.s[0]}: ${a.text}  ${a.out.filter((o) => o.k !== "오류").map((o) => `${o.k}→${o.to === g.exit ? "끝" : `${o.to.s[0]}줄`}`).join(", ")}\n`); if (c.length) process.stdout.write(`  ${a.s[0]}: 부름 ${c.map((h) => `${h.name} ${h.file}:${h.s[0]}`).join(", ")}\n`); } }
+      } else {
+        let bad = 0; const maps = list(opt("--maps")); if (!maps.length) die("--maps가 필요함");
+        for (const f of maps) { const L = JSON.parse(readFileSync(f, "utf8")); await F.grammars(L.nodes.flatMap((n) => n.evidence ?? []).map((e) => EV.exec(e)?.[1]).filter(Boolean)); const r = checkMap(F, L), n = {}; for (const x of r.rows) n[x.state] = (n[x.state] ?? 0) + 1;
+          process.stdout.write(`${path.basename(f)}: 선 ${r.rows.length}개 — ${Object.entries(n).map(([k, v]) => `${k} ${v}`).join(", ")}\n`); for (const x of r.rows) process.stdout.write(`  [${x.state}] ${x.name}${x.proof ?? x.guess ? `\n      ${x.proof ?? x.guess}` : ""}\n`);
+          for (const x of r.notes) process.stdout.write(`주의: ${x}\n`); if (rest.includes("--missing")) for (const a of r.missing) process.stdout.write(`  지도에 없는 조건 ${where(a)} ${a.fn.name}: ${a.text}\n`); for (const x of r.errors) process.stdout.write(`문제: ${x}\n`); bad += r.errors.length;
+          if (rest.includes("--write")) { for (const x of r.rows) { delete x.e.proof; delete x.e.guess; if (x.guess) x.e.guess = x.guess; if (x.state === "증명됨") { x.e.proof = x.proof; delete x.e.inferred; } else if (!(x.e.evidence ?? []).some((e) => /^spec:/.test(e))) x.e.inferred = true; } writeFileSync(f, `${JSON.stringify(L, null, 1)}\n`); } }
+        process.stdout.write(bad ? `문제 ${bad}건\n` : "선 검사 통과\n"); process.exitCode = bad ? 1 : 0;
+      }
+    }
+  } catch (e) { die(e.stack ?? String(e), 1); }
+}

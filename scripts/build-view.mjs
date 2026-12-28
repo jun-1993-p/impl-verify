@@ -1,12 +1,13 @@
 #!/usr/bin/env node
 // 기본 결과 화면(system.html)을 만듭니다: 큰 흐름 + 로직 지도 + 코드 연결 + 명세 차이와 실제 코드 + AI가 읽을 글과 JSON.
 // 사용법: node build-view.mjs <작업 폴더>/maps.json   (보통은 make-maps.mjs가 부릅니다. map.html이 먼저 있어야 합니다)
-// 출력 이름은 maps.json의 "view"(기본 system.html). 코드 연결은 target이 있고 JS/TS나 파이썬일 때만 나옵니다.
+// 출력 이름은 maps.json의 "view"(기본 system.html). 코드 연결은 target이 있을 때 나오며, flow(호출 색인)가 있으면 실제 호출을, 없으면 import(JS/TS, 파이썬)를 셉니다.
 import { spawnSync } from "node:child_process";
 import { existsSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { codeLinks, layout } from "./code-links.mjs";
+import { fileLinks } from "./flow.mjs";
 
 const file = process.argv[2]; if (!file) { process.stderr.write("사용법: node build-view.mjs <maps.json>\n"); process.exit(2); }
 const base = path.dirname(path.resolve(file)), here = path.dirname(fileURLToPath(import.meta.url)), p = (f) => path.resolve(base, f), j = (f) => JSON.parse(readFileSync(f, "utf8")), m = j(file), L = j(p(m.overview)), T = m.target ? p(m.target) : null, out = p(m.view ?? "system.html");
@@ -22,11 +23,11 @@ const nodes = L.nodes.map(({ id, kind, phase, lane, title, sub, detail, tasks, e
 // 코드 연결. 폴더 설명은 logic.json의 folders, 없으면 그 폴더를 근거로 쓴 작업의 제목
 let graph = null, folders = [], note = "대상 코드가 없어 코드 연결을 넣지 않음";
 if (T) {
-  const c = codeLinks(T), of = Object.fromEntries(Object.entries(c.folders).flatMap(([id, f]) => f.files.map((x) => [x, id]))), say = { ...L.folders };
+  const c = codeLinks(T, m.flow ? await fileLinks(p(m.flow)) : null), of = Object.fromEntries(Object.entries(c.folders).flatMap(([id, f]) => f.files.map((x) => [x, id]))), say = { ...L.folders };
   for (const t of Object.values(tasks)) for (const e of t.ev) { const g = of[e.replace(/:[\d-]+$/, "")]; if (g && t.title) say[g] ??= t.title; }
   folders = Object.entries(c.folders).map(([id, f]) => ({ id, say: say[id] ?? "", ...f, uses: c.links.filter((e) => e.a === id).map((e) => e.b), usedBy: c.links.filter((e) => e.b === id).map((e) => e.a) }));
-  if (c.links.length) { graph = layout(c, say, L.areas); note = `폴더 ${folders.length}개, 연결 ${c.links.length}개, 겹침 ${graph.overlap}${c.missing ? `, 못 찾은 import ${c.missing}개` : ""}`; if (graph.overlap) process.exitCode = 1; }
-  else { folders = []; note = `폴더 사이의 import를 찾지 못해 코드 연결을 넣지 않음 (읽은 파일 ${c.files}개, JS/TS와 파이썬만 지원)`; }
+  if (c.links.length) { graph = layout(c, say, L.areas); note = `폴더 ${folders.length}개, ${c.calls ? "호출로 이어진 연결" : "import 연결"} ${c.links.length}개, 겹침 ${graph.overlap}${c.missing ? `, 못 찾은 import ${c.missing}개` : ""}`; if (graph.overlap) process.exitCode = 1; }
+  else { folders = []; note = `폴더 사이의 연결을 찾지 못해 코드 연결을 넣지 않음 (읽은 파일 ${c.files}개)`; }
 }
 // GitHub 주소와 커밋이 있을 때만 링크를 넣음
 let repo = "", sha = ""; if (T) { const git = (...a) => { const r = spawnSync("git", ["-C", T, ...a], { encoding: "utf8" }); return r.status === 0 ? r.stdout.trim() : ""; }; sha = git("rev-parse", "HEAD"); const g = /github\.com[:/]([\w.-]+)\/([\w.-]+?)(?:\.git)?\/?$/.exec(git("remote", "get-url", "origin")); if (sha && g) repo = `https://github.com/${g[1]}/${g[2]}/blob/${sha}/${git("rev-parse", "--show-prefix")}`; }
@@ -40,11 +41,11 @@ const flow = `<svg viewBox="${X0} 0 ${s0[1] - X0} ${s0[2]}" data-w="${s0[1] - X0
 const inside = Object.fromEntries(Object.keys(m.inside ?? {}).map((k) => [k, readFileSync(p(m.out).replace(/\.html$/, `.in-${k}.html`), "utf8")]));
 
 const BASIS = { spec: "명세에 적힌 로직입니다. 코드가 모든 분기에서 이대로 움직인다는 뜻은 아닙니다.", code: "현재 코드의 로직입니다.", both: "명세와 코드를 함께 그렸습니다. [명세만]은 코드에 없고 [코드만]은 명세에 없습니다." };
-const D = { headline: L.headline ?? L.title, basis: L.basis, commit: sha.slice(0, 7), repo, phases: L.phases.map((x) => ({ id: x.id, title: x.title, say: x.say ?? "", aside: !!x.aside })), lanes: L.lanes, nodes, edges: L.edges.map(({ from, to, kind, label, inferred, only }) => ({ from, to, kind, label: (only ? (only === "spec" ? "[명세만] " : "[코드만] ") : "") + (label ?? ""), inferred })), tasks, folders };
+const D = { headline: L.headline ?? L.title, basis: L.basis, commit: sha.slice(0, 7), repo, phases: L.phases.map((x) => ({ id: x.id, title: x.title, say: x.say ?? "", aside: !!x.aside })), lanes: L.lanes, nodes, edges: L.edges.map(({ from, to, kind, label, inferred, only, proof, guess, evidence }) => ({ from, to, kind, proof, guess, label: (only ? (only === "spec" ? "[명세만] " : "[코드만] ") : "") + (label ?? ""), inferred, evidence: inferred ? evidence : undefined })), tasks, folders };
 
 // AI와 화면 읽기 프로그램이 읽을 글
 const K = { decision: "판단", stop: "멈춤", start: "시작", end: "끝", external: "외부", process: "처리" }, li = (a) => `<ul>\n${a.map((x) => `<li>${x}</li>`).join("\n")}\n</ul>`, codes = (a) => a.map((e) => `<code>${h(e)}</code>`).join(", ");
-const flowText = (ns, es, all, tail) => { const by = Object.fromEntries(all.map((n) => [n.id, n])); return li(ns.map((n) => `${h(n.title)} [${K[n.kind]}]${n.sub ? " " + h(n.sub) : ""}${es.filter((e) => e.from === n.id).map((e) => ` → ${e.label ? h(e.label) + ": " : ""}${h(by[e.to].title)}${e.inferred ? " (추정)" : ""}`).join(";")}${tail(n)}`)); };
+const flowText = (ns, es, all, tail) => { const by = Object.fromEntries(all.map((n) => [n.id, n])); return li(ns.map((n) => `${h(n.title)} [${K[n.kind]}]${n.sub ? " " + h(n.sub) : ""}${es.filter((e) => e.from === n.id).map((e) => ` → ${e.label ? h(e.label) + ": " : ""}${h(by[e.to].title)}${e.inferred ? " (추정)" : ""}${e.proof ? ` (코드의 길: ${h(e.proof)})` : e.guess ? ` (이름으로 짐작한 길: ${h(e.guess)})` : ""}${e.inferred && e.evidence?.length ? ` (읽고 이은 줄: ${codes(e.evidence)})` : ""}`).join(";")}${tail(n)}`)); };
 const cnt = (v) => Object.values(tasks).filter((t) => t.v === v).length, V4 = ["일치", "차이", "미구현", "확인 불가"].filter(cnt), dt = (d) => [["명세", d.spec], ["코드", d.code], ["사실", d.fact]].filter((x) => x[1]).map((x) => `${x[0]}: ${h(x[1])}.`).join(" ");
 const text = [`<h2>요약</h2>`, `<p>${h(D.headline)}. ${h(L.intro)}</p>`, `<p>${BASIS[L.basis] ?? ""}${sha ? ` 대상 커밋 ${sha.slice(0, 7)}.` : ""}</p>`, ...(V4.length ? [`<p>작업 ${Object.keys(tasks).length}개: ${V4.map((v) => `${v} ${cnt(v)}`).join(", ")}</p>`] : []), `<h2>흐름</h2>`,
   ...D.phases.flatMap((x) => [`<h3>${h(x.title)}</h3>`, ...(x.say ? [`<p>${h(x.say)}</p>`] : []), flowText(nodes.filter((n) => n.phase === x.id), D.edges, nodes, (n) => (n.tasks?.length ? ` (작업 ${n.tasks.map(h).join(", ")})` : "") + (n.evidence?.length ? ` 근거: ${codes(n.evidence)}` : ""))]),
