@@ -56,6 +56,9 @@ Claude Code 안에서 입력합니다.
 
 ```text
 /plugin marketplace add jun-1993-p/spec-atlas
+```
+
+```text
 /plugin install spec-atlas@spec-atlas
 ```
 
