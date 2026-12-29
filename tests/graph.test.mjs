@@ -251,7 +251,7 @@ describe("코드 분석", { concurrency: 4 }, () => {
   const analyze = async (name, L) => {
     put(`${name}.json`, L);
     const r = await run(
-      "graph.mjs",
+      "graph.mts",
       "analyze",
       at("web"),
       "--db",
@@ -309,7 +309,7 @@ describe("코드 분석", { concurrency: 4 }, () => {
       { id: "T2", verdict: "일치", evidence: ["src/client/hear.js:2"] },
     ]);
     const r = await run(
-        "graph.mjs",
+        "graph.mts",
         "impact",
         at("web"),
         "--db",

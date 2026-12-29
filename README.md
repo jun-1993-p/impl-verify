@@ -166,7 +166,7 @@ node scripts/draft-verdicts.mjs work > work/verdicts.json
 node scripts/check-verdicts.mjs examples/shop work/verdicts.json
 cp examples/shop/logic.json examples/shop/maps.json work/
 node scripts/flow.mts index examples/shop --db work/flow.db
-node scripts/graph.mjs analyze examples/shop --db work/flow.db --out work/graph.json --maps work/logic.json --verdicts work/verdicts.json
+node scripts/graph.mts analyze examples/shop --db work/flow.db --out work/graph.json --maps work/logic.json --verdicts work/verdicts.json
 node scripts/make-maps.mjs work/maps.json   # work/system.html
 ```
 

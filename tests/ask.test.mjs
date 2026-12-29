@@ -7,7 +7,7 @@ import os from "node:os";
 import path from "node:path";
 import { describe, test } from "node:test";
 import { fileURLToPath } from "node:url";
-import { cypher, isQuery } from "../scripts/cypher.mjs";
+import { cypher, isQuery } from "../scripts/cypher.mts";
 import { docs, meanRows, mix, near, tokens, unpack, words, world } from "../scripts/find.mjs";
 
 // a → b → c → a(돌아옴), a → d, 혼자 e. b와 d는 묶음 G

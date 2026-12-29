@@ -2,7 +2,7 @@
 //   docs(D, V)  → 찾을 것 목록 [{ k: 화면 주소, kind, title, sub, body, mean: 뜻을 잴 글(없으면 글자로만 찾음) }]
 //   words(docs) → 글자로 찾기(BM25). 이름은 cartTotal → cart, total처럼 나누고 한글은 두 글자씩 겹쳐 봄
 //   near(vecs, q) → 뜻으로 찾기(코사인). mix(...) → 두 순위를 합침(RRF). 글자가 일부만 맞은 것은 적게 셈
-//   world(D, V) → cypher.mjs가 읽을 그래프
+//   world(D, V) → cypher.mts가 읽을 그래프
 const COMMENT = /^\s*(\/\/|\/\*|\*|#|--|"""|''')/;
 export function docs(D, V) {
   const X = V.x,
