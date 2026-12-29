@@ -1,4 +1,4 @@
-// 결과 화면의 자료(D, V)로 찾기와 질의에 쓸 것을 만듭니다. system.html과 ask.mjs가 같은 코드를 씁니다. 외부 라이브러리를 쓰지 않습니다.
+// 결과 화면의 자료(D, V)로 찾기와 질의에 쓸 것을 만듭니다. atlas.html과 ask.mjs가 같은 코드를 씁니다. 외부 라이브러리를 쓰지 않습니다.
 //   docs(D, V)  → 찾을 것 목록 [{ k: 화면 주소, kind, title, sub, body, mean: 뜻을 잴 글(없으면 글자로만 찾음) }]
 //   words(docs) → 글자로 찾기(BM25). 이름은 cartTotal → cart, total처럼 나누고 한글은 두 글자씩 겹쳐 봄
 //   near(vecs, q) → 뜻으로 찾기(코사인). mix(...) → 두 순위를 합침(RRF). 글자가 일부만 맞은 것은 적게 셈

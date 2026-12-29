@@ -1,4 +1,4 @@
-// 분석 자료로 위키(마크다운)를 만듭니다. build-view.mjs가 부르며, 결과는 wiki/ 폴더와 system.html의 위키 탭에 들어갑니다. 어디에도 올리지 않습니다.
+// 분석 자료로 위키(마크다운)를 만듭니다. build-view.mjs가 부르며, 결과는 wiki/ 폴더와 atlas.html의 위키 탭에 들어갑니다. 어디에도 올리지 않습니다.
 // 글은 logic.json(칸, 단계, folders 설명)과 판정에서, 나머지는 코드 분석에서 가져옵니다. 새 사실을 지어내지 않습니다.
 const slug = (s) => s.replace(/[^\w가-힣.-]+/g, "-").replace(/^-+|-+$/g, "") || "top";
 export const folderPage = (id) => `folder-${slug(id)}`;

@@ -1,23 +1,19 @@
-// 코드 탐색 그림. build-view.mjs가 system.html 안에 그대로 넣습니다. 인터넷도 외부 라이브러리도 쓰지 않습니다.
+// 코드 탐색 그림. build-view.mjs가 atlas.html 안에 그대로 넣습니다. 인터넷도 외부 라이브러리도 쓰지 않습니다.
 // 폴더 상자를 펼치면 파일이, 파일을 펼치면 함수가 안에 나옵니다. 상자는 끌어 옮길 수 있고 서로 밀어냅니다. 같은 자료면 처음 그림은 늘 같습니다.
 // X = { files:[경로], fns:[{n,f,a,b,c}], calls:[[부르는 함수, 불리는 함수, 0 직접|1 값으로 넘김|2 사건, 줄]], folders:[{id,area,label,files:[번호]}], links:[{a,b,n}] }
 //     links는 함수 자료가 없을 때만 씀
-// 평면과 입체 두 가지로 봅니다. 자리 계산, 고르기, 끌기는 같고 입체의 높이와 그리기는 relief.js가 맡습니다.
 function explorer(canvas, X, on) {
   const g = canvas.getContext("2d"),
     T = new Map(),
     still = matchMedia("(prefers-reduced-motion:reduce)").matches,
     open = new Set(),
-    places = { flat: new Map(), relief: new Map() }; // 보기마다 상자 자리를 따로 기억
+    local = new Map();
   const xid = (i) => `x:${X.files[X.fns[i].f]}#${X.fns[i].n}:${X.fns[i].a}`,
     add = (id, o) => {
       T.set(id, { id, kids: [], fns: [], ...o });
       if (o.up) T.get(o.up).kids.push(id);
       return T.get(id);
     };
-  let mode = "flat",
-    local = places.flat,
-    turning = 0;
   const areas = [...new Set(X.folders.map((f) => f.area))];
   for (const f of X.folders) {
     add(`g:${f.id}`, { kind: "g", label: f.label, area: areas.indexOf(f.area), dim: !!f.tool });
@@ -56,7 +52,8 @@ function explorer(canvas, X, on) {
     hover = null,
     C = {},
     anim = 0,
-    from = null;
+    from = null,
+    named = new Map(); // 평면에서 글자까지 그린 접힌 상자와 그 글자 상자의 자리
 
   // 지금 보이는 상자와, 그 사이의 선
   const shown = (id) => {
@@ -92,8 +89,6 @@ function explorer(canvas, X, on) {
     for (let q = T.get(id)?.up; q; q = T.get(q).up) if (q === up) return true;
     return false;
   };
-  const R3 = relief(g, { T, X, into, open, roots, FS, wide, inside, colors: () => C }),
-    head = () => (mode === "relief" ? R3.head : 0);
   function push(l, ticks, pin) {
     for (let t = 0; t < ticks; t++) {
       let hit = false;
@@ -104,8 +99,7 @@ function explorer(canvas, X, on) {
             dx = b.x - a.x || 0.01 * (j - i),
             dy = b.y - a.y || 0.01,
             ox = (a.w + b.w) / 2 + 12 - Math.abs(dx),
-            front = mode === "relief" ? R3.gap((dy > 0 ? b : a).id) : 0,
-            oy = (a.h + b.h) / 2 + 12 + front - Math.abs(dy);
+            oy = (a.h + b.h) / 2 + 12 - Math.abs(dy);
           if (ox <= 0 || oy <= 0) continue;
           hit = true;
           const sx = ox < oy * 1.4,
@@ -124,15 +118,16 @@ function explorer(canvas, X, on) {
     }
     return false;
   }
-  function place(ids, root) {
+  // local에는 밀어내기 전의 원래 자리를, size에는 지금 보이는 자리를 둠. 그래야 접으면 원래대로 모임
+  function place(ids, root, pin) {
     const l = ids.map((id) => {
         const n = T.get(id);
         let w = wide(n.label, FS[n.kind]) + (n.kids.length ? 40 : 20),
           h = FS[n.kind] + 15;
         if (open.has(id)) {
-          const s = place(n.kids);
+          const s = place(n.kids, false, pin);
           w = Math.max(w, s.w + 24);
-          h = s.h + 46 + head();
+          h = s.h + 46;
         }
         return { id, w, h, ...(local.get(id) ?? {}) };
       }),
@@ -140,6 +135,13 @@ function explorer(canvas, X, on) {
       S = Math.sqrt(l.reduce((a, n) => a + (n.w + 26) * (n.h + 30), 0)) || 1,
       fresh = l.some((n) => n.x === undefined);
     if (fresh) {
+      // 원래 자리는 모두 접힌 크기로 정함
+      const real = l.map((n) => [n.w, n.h]);
+      for (const n of l) {
+        const t = T.get(n.id);
+        n.w = wide(t.label, FS[t.kind]) + (t.kids.length ? 40 : 20);
+        n.h = FS[t.kind] + 15;
+      }
       const links = [],
         deg = l.map(() => [0, 0]),
         seen = new Set(),
@@ -185,8 +187,13 @@ function explorer(canvas, X, on) {
         }
         push(l, 1);
       }
+      push(l, 600);
+      l.forEach((n, i) => {
+        local.set(n.id, { x: n.x, y: n.y });
+        [n.w, n.h] = real[i];
+      });
     }
-    push(l, 600);
+    push(l, 600, pin);
     const x0 = Math.min(...l.map((n) => n.x - n.w / 2)),
       y0 = Math.min(...l.map((n) => n.y - n.h / 2)),
       x1 = Math.max(...l.map((n) => n.x + n.w / 2)),
@@ -196,7 +203,9 @@ function explorer(canvas, X, on) {
         n.x -= x0;
         n.y -= y0;
       }
-      local.set(n.id, { x: n.x, y: n.y });
+      // ox, oy: 원래 자리의 좌표와 보이는 좌표의 차이. 끌어 옮길 때 씀
+      n.ox = root ? 0 : x0;
+      n.oy = root ? 0 : y0;
       size.set(n.id, n);
     }
     return { w: x1 - x0, h: y1 - y0 };
@@ -207,31 +216,29 @@ function explorer(canvas, X, on) {
       const go = (ids, x, y, d) => {
           for (const id of ids) {
             const s = size.get(id),
-              p = local.get(id),
-              b = { id, x: x + p.x - s.w / 2, y: y + p.y - s.h / 2, w: s.w, h: s.h, d, open: open.has(id) };
+              b = { id, x: x + s.x - s.w / 2, y: y + s.y - s.h / 2, w: s.w, h: s.h, d, open: open.has(id) };
             box.set(id, b);
-            if (b.open) go(T.get(id).kids, b.x + (b.w - inner(id)) / 2, b.y + 36 + head(), d + 1);
+            if (b.open) go(T.get(id).kids, b.x + (b.w - inner(id)) / 2, b.y + 36, d + 1);
           }
         },
         inner = (id) => {
-          const k = T.get(id).kids.map((c) => [size.get(c), local.get(c)]);
-          return Math.max(...k.map(([s, p]) => p.x + s.w / 2)) - Math.min(...k.map(([s, p]) => p.x - s.w / 2));
+          const k = T.get(id).kids.map((c) => size.get(c));
+          return Math.max(...k.map((s) => s.x + s.w / 2)) - Math.min(...k.map((s) => s.x - s.w / 2));
         };
       go(roots, 0, 0, 0);
-      R3.sort(box);
     };
-  function layout(keep) {
+  function layout(keep, pin) {
     const was = box,
       a = keep && was.get(keep),
       sx = a && a.x * view.z + view.x,
-      sy = a && R3.up(a.y) * view.z + view.y;
-    place(roots, true);
+      sy = a && a.y * view.z + view.y;
+    place(roots, true, pin);
     settle();
     link();
     const b = keep && box.get(keep);
     if (a && b) {
       view.x = sx - b.x * view.z;
-      view.y = sy - R3.up(b.y) * view.z;
+      view.y = sy - b.y * view.z;
     }
     tween(was);
   }
@@ -335,7 +342,6 @@ function explorer(canvas, X, on) {
     g.setTransform(R * view.z, 0, 0, R * view.z, R * view.x, R * view.y);
     const n = near(),
       z = view.z,
-      solid = R3.amount > 0,
       seen = (b) =>
         b.x * z + view.x < W && (b.x + b.w) * z + view.x > 0 && b.y * z + view.y < H && (b.y + b.h) * z + view.y > 0,
       lit = (id) => !n || n.self === id || n.nodes.has(id) || inside(id, n.self);
@@ -344,8 +350,70 @@ function explorer(canvas, X, on) {
         g.beginPath();
         g.roundRect(b.x, b.y, b.w, b.h, T.get(b.id).kind === "x" ? b.h / 2 : 9);
       };
-    const paint = (b) => {
+    // 접힌 상자는 점. 고른 것, 이어진 것, 마우스를 올린 것만 글자를 씀.
+    // 멀리서 보면 글자를 키움. 겹치면 가까운 것부터 제자리에 두고, 나머지는 위아래로 비켜 놓음
+    const grow = Math.max(1, Math.min(3, 0.8 / z)),
+      tags = new Map(),
+      rank = (id) => (id === hover ? -2 : id === n?.self ? -1 : (n?.nodes.get(id) ?? 9));
+    named = tags;
+    for (const id of [...P.keys()]
+      .filter((id) => !P.get(id).open && (id === hover || (n && lit(id))))
+      .sort((a, b) => rank(a) - rank(b))) {
+      const b = P.get(id),
+        r = {
+          ...b,
+          x: b.x + (b.w * (1 - grow)) / 2,
+          y: b.y + (b.h * (1 - grow)) / 2,
+          w: b.w * grow,
+          h: b.h * grow,
+        },
+        free = [0, -1, 1, -2, 2, -3, 3]
+          .map((k) => ({ ...r, y: r.y + k * (r.h + 3) }))
+          .find(
+            (c) =>
+              ![...tags.values()].some((o) => c.x < o.x + o.w && o.x < c.x + c.w && c.y < o.y + o.h && o.y < c.y + c.h),
+          );
+      if (free) tags.set(id, free);
+    }
+    const radius = (id) => {
+        const t = T.get(id),
+          r = t.kind === "x" ? 5 : (t.kind === "g" ? 7 : 5) + Math.min(7, Math.sqrt(t.fns.length) * 0.7);
+        return Math.max(r, 3.5 / z);
+      },
+      drawn = (b) => {
+        if (b.open) return b;
+        if (tags.has(b.id)) return tags.get(b.id);
+        const r = radius(b.id);
+        return { ...b, x: b.x + b.w / 2 - r, y: b.y + b.h / 2 - r, w: r * 2, h: r * 2 };
+      };
+    const dot = (b) => {
       const t = T.get(b.id),
+        lv = n?.nodes.get(b.id),
+        r = radius(b.id),
+        x = b.x + b.w / 2,
+        y = b.y + b.h / 2;
+      if (!seen(b)) return;
+      g.globalAlpha = lit(b.id) ? (t.dim && !n ? 0.55 : 1) : 0.16;
+      g.fillStyle = mark?.hot && lv !== undefined ? C.hot[Math.min(3, lv)] : C.edge[t.area % 6];
+      g.beginPath();
+      g.arc(x, y, r, 0, Math.PI * 2);
+      g.fill();
+      // 바깥 고리: 안에 더 있어 펼칠 수 있음
+      if (t.kids.length) {
+        g.lineWidth = 1.2 / Math.max(0.55, Math.min(1, z));
+        g.strokeStyle = C.edge[t.area % 6];
+        g.beginPath();
+        g.arc(x, y, r + 3, 0, Math.PI * 2);
+        g.stroke();
+      }
+    };
+    const paint = (box) => {
+      if (!box.open && !tags.has(box.id)) return dot(box);
+      // 글자를 비켜 놓았으면 제자리에도 점을 남김
+      if (!box.open && Math.abs(tags.get(box.id).y + tags.get(box.id).h / 2 - box.y - box.h / 2) > box.h / 2) dot(box);
+      const b = drawn(box),
+        k = box.open ? 1 : grow,
+        t = T.get(b.id),
         c = t.area % 6,
         lv = n?.nodes.get(b.id),
         hot = mark?.hot && lv !== undefined;
@@ -366,23 +434,22 @@ function explorer(canvas, X, on) {
       const px =
         b.open && t.kind === "g"
           ? Math.max(FS.g, Math.min(12 / z, ((b.w - 40) / Math.max(1, wide(t.label, 100))) * 100))
-          : FS[t.kind];
+          : FS[t.kind] * k;
       if (px * z > 4.5) {
         g.fillStyle = hot && !b.open ? "#fff" : C.ink;
         g.font = `${b.open ? 750 : 650} ${px}px ${C.font}`;
         g.textBaseline = "middle";
         g.textAlign = "left";
-        g.fillText(t.label, b.x + 10, b.open ? b.y + Math.max(18, px * 0.75) : b.y + b.h / 2 + 1);
+        g.fillText(t.label, b.x + 10 * k, b.open ? b.y + Math.max(18, px * 0.75) : b.y + b.h / 2 + 1);
         if (t.kids.length) {
-          g.font = `700 ${FS[t.kind] + 1}px ${C.font}`;
+          g.font = `700 ${(FS[t.kind] + 1) * k}px ${C.font}`;
           g.textAlign = "right";
           g.fillStyle = hot && !b.open ? "#fff" : C.soft;
-          g.fillText(b.open ? "−" : "+", b.x + b.w - 9, b.open ? b.y + 18 : b.y + b.h / 2 + 1);
+          g.fillText(b.open ? "−" : "+", b.x + b.w - 9 * k, b.open ? b.y + 18 : b.y + b.h / 2 + 1);
         }
       }
     };
-    if (solid) R3.boxes({ now: (id) => P.get(id), near: n, hot: mark?.hot, hover, view, W, H });
-    else for (const b of P.values()) if (b.open) paint(b);
+    for (const b of P.values()) if (b.open) paint(b);
     const edgeOf = (a, b) => {
       const ax = a.x + a.w / 2,
         ay = a.y + a.h / 2,
@@ -406,7 +473,7 @@ function explorer(canvas, X, on) {
         used = n?.used?.has(i),
         on = use || used;
       if (n && !on) return;
-      const [p, m, q] = solid ? R3.arc(a, b) : edgeOf(a, b);
+      const [p, m, q] = edgeOf(drawn(a), drawn(b));
       g.globalAlpha = on ? 0.95 : Math.max(0.1, Math.min(0.34, 60 / edges.length));
       g.strokeStyle = g.fillStyle = use ? C.route : used ? C.no : C.line;
       g.lineWidth = (on ? 2 : 1 + Math.min(1.6, Math.log2(e.n) * 0.25)) / Math.max(0.5, Math.min(1, z));
@@ -426,22 +493,11 @@ function explorer(canvas, X, on) {
         g.fill();
       }
     });
-    if (!solid) for (const b of P.values()) if (!b.open) paint(b);
+    for (const b of P.values()) if (!b.open) paint(b);
     g.globalAlpha = 1;
   }
-  // 바뀌는 도중에 만지면 바로 끝낸 모습으로
-  const stopTurn = () => {
-    cancelAnimationFrame(turning);
-    R3.amount = mode === "relief" ? 1 : 0;
-  };
-  // 화면에서 차지하는 자리. 입체면 높이까지
-  const seenAt = (b) => (R3.amount ? R3.bounds(b) : b);
   const fit = (ids) => {
-    stopTurn();
-    const l = (ids ?? [...box.keys()])
-      .map((i) => box.get(i))
-      .filter(Boolean)
-      .map(seenAt);
+    const l = (ids ?? [...box.keys()]).map((i) => box.get(i)).filter(Boolean);
     if (!l.length) return;
     const x = Math.min(...l.map((b) => b.x)),
       y = Math.min(...l.map((b) => b.y)),
@@ -455,7 +511,6 @@ function explorer(canvas, X, on) {
     draw();
   };
   const zoom = (k, x = canvas.clientWidth / 2, y = canvas.clientHeight / 2) => {
-    stopTurn();
     const z = Math.max(0.05, Math.min(3, view.z * k));
     view.x = x - ((x - view.x) * z) / view.z;
     view.y = y - ((y - view.y) * z) / view.z;
@@ -466,15 +521,18 @@ function explorer(canvas, X, on) {
     const r = canvas.getBoundingClientRect(),
       x = (e.clientX - r.x - view.x) / view.z,
       y = (e.clientY - r.y - view.y) / view.z;
-    if (R3.amount) return R3.hit(box, x, y);
+    const within = (b) => x >= b.x && x <= b.x + b.w && y >= b.y && y <= b.y + b.h;
     let hit = null;
-    for (const b of box.values())
-      if (x >= b.x && x <= b.x + b.w && y >= b.y && y <= b.y + b.h && (!hit || b.d > hit.d)) hit = b;
-    return { hit, chip: hit && T.get(hit.id).kids.length && x > hit.x + hit.w - 26 && y < hit.y + 34 };
+    // 글자 상자가 보이는 곳이 먼저
+    const tag = [...named].find(([, r]) => within(r));
+    if (tag) hit = box.get(tag[0]);
+    else for (const b of box.values()) if (within(b) && (!hit || b.d > hit.d)) hit = b;
+    // 점으로 그린 상자에는 +가 없음
+    const lb = tag ? tag[1] : hit?.open ? hit : null;
+    return { hit, chip: !!lb && !!T.get(hit.id).kids.length && x > lb.x + lb.w - 26 && y < lb.y + 34 };
   };
   const toggle = (id) => {
     if (!T.get(id)?.kids.length) return;
-    stopTurn();
     if (open.has(id)) {
       open.delete(id);
       for (const k of T.get(id).kids) open.delete(k);
@@ -491,38 +549,12 @@ function explorer(canvas, X, on) {
     if (add) layout(id);
   };
 
-  // 평면과 입체를 바꿈. 상자를 새 간격으로 다시 놓고 전체가 보이게 맞춤
-  function turn(to) {
-    if (to === mode) return;
-    const a0 = R3.amount,
-      v0 = { ...view };
-    mode = to;
-    local = places[to];
-    const a1 = to === "relief" ? 1 : 0;
-    R3.amount = a1;
-    layout();
-    fit();
-    if (still) return;
-    const v1 = { ...view },
-      t0 = performance.now();
-    const step = (t) => {
-      const k = Math.min(1, Math.max(0, (t - t0) / 420)),
-        e = 1 - (1 - k) ** 3;
-      R3.amount = k < 1 ? a0 + (a1 - a0) * e : a1;
-      for (const x of ["x", "y", "z"]) view[x] = v0[x] + (v1[x] - v0[x]) * e;
-      draw();
-      if (k < 1) turning = requestAnimationFrame(step);
-    };
-    turning = requestAnimationFrame(step);
-  }
-
   // 끌기: 빈 곳이면 화면을, 상자면 그 상자를 옮김. 옆 상자는 밀려남
   let d = null;
   canvas.addEventListener("pointerdown", (e) => {
     if (e.button) return;
-    stopTurn();
     const { hit, chip } = at(e);
-    d = { x: e.clientX, y: e.clientY, hit, chip, moved: false, view: { ...view }, p: hit && { ...local.get(hit.id) } };
+    d = { x: e.clientX, y: e.clientY, hit, chip, moved: false, view: { ...view }, p: hit && { ...size.get(hit.id) } };
     canvas.setPointerCapture(e.pointerId);
   });
   canvas.addEventListener("pointermove", (e) => {
@@ -546,10 +578,12 @@ function explorer(canvas, X, on) {
     } else {
       const t = T.get(d.hit.id),
         sib = t.up ? T.get(t.up).kids : roots;
-      local.set(d.hit.id, { x: d.p.x + dx / view.z, y: d.p.y + dy / view.z / R3.squash() });
-      const l = sib.map((id) => ({ id, ...size.get(id), ...local.get(id) }));
+      const x = d.p.x + dx / view.z,
+        y = d.p.y + dy / view.z;
+      local.set(d.hit.id, { x: x + d.p.ox, y: y + d.p.oy });
+      const l = sib.map((id) => ({ ...size.get(id), ...(id === d.hit.id ? { x, y } : {}) }));
       push(l, 6, d.hit.id);
-      for (const n of l) local.set(n.id, { x: n.x, y: n.y });
+      for (const n of l) size.set(n.id, n);
       settle();
     }
     draw();
@@ -559,7 +593,7 @@ function explorer(canvas, X, on) {
     d = null;
     if (!s) return;
     if (s.moved) {
-      if (s.hit && !s.hit.open) layout(s.hit.id);
+      if (s.hit && !s.hit.open) layout(s.hit.id, s.hit.id);
       return;
     }
     if (s.chip) toggle(s.hit.id);
@@ -582,7 +616,6 @@ function explorer(canvas, X, on) {
     { passive: false },
   );
   canvas.addEventListener("keydown", (e) => {
-    stopTurn();
     const m = { ArrowLeft: [60, 0], ArrowRight: [-60, 0], ArrowUp: [0, 60], ArrowDown: [0, -60] }[e.key];
     if (m) {
       view.x += m[0];
@@ -699,11 +732,10 @@ function explorer(canvas, X, on) {
     draw,
     css,
     select(id, look) {
-      stopTurn();
       mark = null;
       sel = T.has(id) ? id : null;
       if (look && sel) {
-        const b = seenAt(box.get(shown(sel))),
+        const b = box.get(shown(sel)),
           W = canvas.clientWidth,
           H = canvas.clientHeight;
         if (view.z < 0.45) view.z = 0.8;
@@ -716,8 +748,6 @@ function explorer(canvas, X, on) {
       }
       draw();
     },
-    mode: () => mode,
-    turn,
     level(k) {
       open.clear();
       if (k !== "g") for (const t of T.values()) if (t.kids.length && (k === "x" || t.kind === "g")) open.add(t.id);
@@ -757,7 +787,7 @@ function explorer(canvas, X, on) {
         r = canvas.getBoundingClientRect();
       if (!b) return b;
       const y = b.y + Math.min(17, b.h / 2);
-      return [r.x + view.x + (b.x + b.w / 2) * view.z, r.y + view.y + (R3.amount ? R3.up(y, R3.top(b)) : y) * view.z];
+      return [r.x + view.x + (b.x + b.w / 2) * view.z, r.y + view.y + y * view.z];
     },
     // 화면의 그 자리에 있는 상자
     under: (x, y) => at({ clientX: x, clientY: y }).hit?.id ?? null,

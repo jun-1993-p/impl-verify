@@ -1,4 +1,4 @@
-// Cypher 질의 엔진(읽기 전용). ask.mjs와 system.html이 같은 코드를 씁니다. 외부 라이브러리를 쓰지 않습니다.
+// Cypher 질의 엔진(읽기 전용). ask.mjs와 atlas.html이 같은 코드를 씁니다. 외부 라이브러리를 쓰지 않습니다.
 // cypher(G, "MATCH (a:Function)-[:CALLS]->(b) RETURN b.name, count(*) AS n ORDER BY n DESC LIMIT 5") → { cols, rows, notes }
 // G = { nodes: [{ id, labels: [], props: {} }], rels: [{ type, a: 노드, b: 노드, props: {} }] }
 // 되는 것: MATCH, OPTIONAL MATCH, WHERE, WITH, UNWIND, RETURN, DISTINCT, ORDER BY, SKIP, LIMIT, 길이가 변하는 길(*1..3), 이름 붙인 길, shortestPath, 집계, CASE, 목록 내포, any/all/none/single

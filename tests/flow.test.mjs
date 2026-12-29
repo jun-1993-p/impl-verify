@@ -220,15 +220,14 @@ test("all.mjs: 빠진 것이 있으면 끝나지 않고, 다 있으면 결과를
   const ok = await run("all.mjs", "finish", W, "--out", R);
   assert.equal(ok.code, 0, ok.out);
   for (const f of [
-    "system.html",
-    "report.md",
-    "verdicts.json",
-    "flow-check.txt",
-    "logic.json",
-    "wiki/README.md",
-    "wiki/folder-pricing.md",
+    "atlas.html",
+    "atlas.md",
+    "evidence/verdicts.json",
+    "evidence/flow-check.txt",
+    "evidence/logic.json",
   ])
     assert.ok(existsSync(path.join(R, f)), f);
+  for (const f of ["map.png", "report.md", "wiki"]) assert.ok(!existsSync(path.join(R, f)), f);
   assert.match(ok.out, /뜻으로 찾기: \d+개 준비/);
   {
     const r = await run(
@@ -245,7 +244,9 @@ test("all.mjs: 빠진 것이 있으면 끝나지 않고, 다 있으면 결과를
     assert.equal(o.meaning, true);
     assert.ok(o.results.some((x) => x.title === "coupon" && x.by.includes("글자")));
   }
-  assert.doesNotMatch(readFileSync(path.join(R, "report.md"), "utf8"), /\{\{/);
+  const md = readFileSync(path.join(R, "atlas.md"), "utf8");
+  assert.doesNotMatch(md, /\{\{/);
+  for (const x of ["# 가게", "## 흐름", "## 폴더", "`pricing`", "ask.mjs"]) assert.ok(md.includes(x), x);
 });
 
 test("all.mjs: 커밋이 바뀐 뒤 다시 시작하면 무엇을 다시 볼지 알려 준다", async () => {
