@@ -11,6 +11,7 @@ import { copyFileSync, existsSync, mkdirSync, readFileSync, readdirSync, rmSync,
 import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import { atlasMd } from "./atlas-md.mjs";
 
 const here = path.dirname(fileURLToPath(import.meta.url)),
   [mode, first, ...rest] = process.argv.slice(2),
@@ -413,7 +414,8 @@ if (mode === "start") {
   if (fl.code) bad.push("지도 선 검사");
   step("코드 분석", gr, 90);
   save(w("maps.json"), {
-    view: "system.html",
+    view: "atlas.html",
+    report: "report.md",
     out: "map.html",
     overview: "logic.json",
     inside: Object.fromEntries(inner),
@@ -470,24 +472,19 @@ if (mode === "start") {
   report = report.replace(
     "{{로직 지도}}",
     () =>
-      `로직 지도는 같은 폴더의 \`system.html\`에 있습니다. 전체 지도와 안쪽 지도 ${inner.length}개의 선 ${count.length}개 중 ${ok}개는 코드에서 이어지는 길을 찾았습니다${wait ? `(그중 ${wait}개는 누르기나 응답 같은 사건을 거침)` : ""}.${soft ? ` ${soft}개는 찾지 못해 점선으로 그렸습니다.` : ""} 같은 내용의 위키는 \`wiki/README.md\`부터 읽을 수 있습니다.`,
+      `로직 지도는 같은 폴더의 \`atlas.html\`에 있습니다. 전체 지도와 안쪽 지도 ${inner.length}개의 선 ${count.length}개 중 ${ok}개는 코드에서 이어지는 길을 찾았습니다${wait ? `(그중 ${wait}개는 누르기나 응답 같은 사건을 거침)` : ""}.${soft ? ` ${soft}개는 찾지 못해 점선으로 그렸습니다.` : ""}`,
   );
-  writeFileSync(path.join(out, "report.md"), report);
-  for (const f of [
-    "system.html",
-    "map.png",
-    "verdicts.json",
-    "flow-check.txt",
-    "logic.json",
-    ...inner.map((x) => x[1]),
-  ])
-    if (existsSync(w(f))) copyFileSync(w(f), path.join(out, f));
-  // 위키: 앞서 만든 쪽만 바꿈
-  const wk = path.join(out, "wiki"),
-    had = path.join(wk, ".pages");
-  mkdirSync(wk, { recursive: true });
-  if (existsSync(had)) for (const f of json(had)) rmSync(path.join(wk, f), { force: true });
-  for (const f of [...json(w("wiki/.pages")), ".pages"]) copyFileSync(w(`wiki/${f}`), path.join(wk, f));
+  // 사람은 atlas.html, AI는 atlas.md를 봄. 판정과 지도의 근거 자료는 evidence/에 둠
+  const evidence = path.join(out, "evidence");
+  mkdirSync(evidence, { recursive: true });
+  if (existsSync(w("atlas.html"))) copyFileSync(w("atlas.html"), path.join(out, "atlas.html"));
+  for (const f of ["verdicts.json", "flow-check.txt", "logic.json", ...inner.map((x) => x[1])])
+    if (existsSync(w(f))) copyFileSync(w(f), path.join(evidence, f));
+  if (existsSync(w("atlas.html")))
+    writeFileSync(
+      path.join(out, "atlas.md"),
+      atlasMd(readFileSync(w("atlas.html"), "utf8"), report, `node "${path.join(here, "ask.mjs")}"`),
+    );
   for (const x of S.skipped) say(`건너뛴 단계: ${x.name} (${x.why})`);
   if (blind) say(`주의: ${blind}`);
   say(
