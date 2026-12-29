@@ -1,7 +1,7 @@
 #!/usr/bin/env node
-// 기본 결과 화면(system.html)과 위키(wiki/)를 만듭니다: 큰 흐름 + 로직 지도 + 코드 탐색 + 확인할 곳 + 위키 + 명세 차이와 실제 코드 + AI가 읽을 글과 JSON.
+// 기본 결과 화면(atlas.html)과 위키(wiki/)를 만듭니다: 큰 흐름 + 로직 지도 + 코드 탐색 + 확인할 곳 + 위키 + 명세 차이와 실제 코드 + AI가 읽을 글과 JSON.
 // 사용법: node build-view.mjs <작업 폴더>/maps.json   (보통은 make-maps.mjs가 부릅니다. map.html이 먼저 있어야 합니다)
-// 출력 이름은 maps.json의 "view"(기본 system.html). 코드 탐색은 target이 있을 때 나옵니다. graph(graph.mts 결과)가 있으면 함수까지 펼치고, 없으면 폴더 사이만 flow(호출 색인)나 import(JS/TS, 파이썬)로 잇습니다.
+// 출력 이름은 maps.json의 "view"(기본 atlas.html). 코드 탐색은 target이 있을 때 나옵니다. graph(graph.mts 결과)가 있으면 함수까지 펼치고, 없으면 폴더 사이만 flow(호출 색인)나 import(JS/TS, 파이썬)로 잇습니다.
 import { spawnSync } from "node:child_process";
 import { existsSync, mkdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { stripTypeScriptTypes } from "node:module";
@@ -24,7 +24,7 @@ const base = path.dirname(path.resolve(file)),
   m = j(file),
   L = j(p(m.overview)),
   T = m.target ? p(m.target) : null,
-  out = p(m.view ?? "system.html");
+  out = p(m.view ?? "atlas.html");
 if (out === p(m.out)) {
   process.stderr.write("view와 out의 이름이 같음\n");
   process.exit(2);
@@ -401,6 +401,11 @@ const J = (x) => JSON.stringify(x).replace(/</g, "\\u003c"),
     "\n}";
 // 뜻으로 찾기: maps.json의 meaning(계산해 둔 것을 담는 파일)이 있을 때만. 실패해도 화면은 만들고 이유를 알림
 const VIEW = { flow, x: X, code, inside, wiki: pages };
+// 보고서 탭: maps.json의 report가 있을 때만. 지도 자리 표시는 이 화면의 흐름 탭을 가리키는 말로 바꿈
+if (m.report && existsSync(p(m.report)))
+  VIEW.report = readFileSync(p(m.report), "utf8")
+    .replace(/\r\n/g, "\n")
+    .replace("{{로직 지도}}", "로직 지도는 흐름 탭에 있습니다.");
 let mean = "";
 if (m.meaning)
   try {
@@ -427,7 +432,7 @@ const fill = {
   DATA: rows,
   VIEW: J(VIEW),
   ASK: `const CY=${part("cypher.mts", "cypher,kindOf,isQuery")},FD=${part("find.mjs", "docs,words,near,mix,meanRows,unpack,world,SCHEMA")};`,
-  EXPLORER: ["relief.js", "explorer.js"].map((f) => readFileSync(path.join(here, f), "utf8")).join("\n"),
+  EXPLORER: readFileSync(path.join(here, "explorer.js"), "utf8"),
 };
 writeFileSync(
   out,

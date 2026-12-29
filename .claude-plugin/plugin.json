@@ -1,7 +1,7 @@
 {
   "name": "spec-atlas",
   "version": "0.4.0",
-  "description": "명세와 코드를 작업 단위로 대조해 판정하고, 시스템의 로직 지도를 그리는 스킬",
+  "description": "명세와 코드를 작업 단위로 대조해 판정하고, 시스템의 로직 지도를 눌러 보는 화면(atlas.html)과 AI가 읽는 글(atlas.md)로 만드는 스킬",
   "author": { "name": "jun-1993-p" },
   "homepage": "https://github.com/jun-1993-p/spec-atlas",
   "repository": "https://github.com/jun-1993-p/spec-atlas",

@@ -1,8 +1,8 @@
 #!/usr/bin/env node
-// 지도 전체를 한 번에 만듭니다: 모든 logic.json 검사 → 안쪽 지도 → 전체 지도 → 그림 → 결과 화면(system.html) → 누르기 시험.
+// 지도 전체를 한 번에 만듭니다: 모든 logic.json 검사 → 안쪽 지도 → 전체 지도 → 그림 → 결과 화면(atlas.html) → 누르기 시험.
 // 사용법: node make-maps.mjs <작업 폴더>/maps.json [--no-check-browser]
 // maps.json (경로는 이 파일 기준):
-// { "view":"system.html", "out":"map.html", "overview":"logic.json", "inside":{"노드 id":"in-x.json"}, "target":"대상 폴더", "docs":"명세 폴더",
+// { "view":"atlas.html", "out":"map.html", "overview":"logic.json", "inside":{"노드 id":"in-x.json"}, "target":"대상 폴더", "docs":"명세 폴더",
 //   "spec":"spec", "coverage":"coverage.json", "verdicts":"verdicts.json", "flow":"flow.db", "graph":"graph.json", "impact":"impact.json", "ids":["K01"], "functions":{"노드 id":["src/a.ts"]} }
 // overview, out 말고는 생략할 수 있습니다. 검사가 하나라도 실패하면 지도를 만들지 않습니다.
 import { spawn, spawnSync } from "node:child_process";
@@ -86,7 +86,7 @@ const over = await run("build-map.mjs", [
 ]);
 show("전체", over);
 let bad = [...ins, over].some((r) => r.code);
-const view = p(m.view ?? "system.html");
+const view = p(m.view ?? "atlas.html");
 if (!bad) {
   const v = await run("build-view.mjs", [path.resolve(file)]);
   show("결과 화면", v);
@@ -159,8 +159,6 @@ if (!bad && chrome && !process.argv.includes("--no-check-browser")) {
 for(const n of D.nodes){await at("n:"+n.id);if(!q("#side h2")?.textContent.includes(n.title)||!q("#cv .n.on"))bad.push("칸 "+n.id)}for(const p of D.phases)await at("p:"+p.id);
 const st=D.nodes.find(n=>D.edges.some(e=>e.from===n.id));await at("n:"+st.id);q("[data-play='"+st.id+"']").click();const to=D.edges.find(e=>e.from===st.id).to;q("[data-step='"+to+"']").click();if(play?.at!==to||!q("#cv .n.went"))bad.push("따라가기");q("[data-back]").click();if(play.at!==st.id)bad.push("뒤로");q("[data-stop]").click();
 if(X){await at("code");if(E.overlaps())bad.push("폴더 겹침 "+E.overlaps());for(const f of D.folders){await at("g:"+f.id);if(E.uses()!==f.uses.length||!q("#side h2").textContent.includes(f.id))bad.push("폴더 "+f.id+" "+E.uses()+"/"+f.uses.length)}
-{const e=E.count()[0],pe=(t,x,y)=>E.canvas.dispatchEvent(new PointerEvent(t,{clientX:x,clientY:y,bubbles:true,pointerId:1,button:0}));E.canvas.setPointerCapture=()=>{};await at("code");q("[data-turn=relief]").click();if(E.mode()!=="relief"||q("[data-turn=relief]").getAttribute("aria-pressed")!=="true"||q("#tall").hidden)bad.push("입체로 바꾸기");if(E.overlaps())bad.push("입체 겹침 "+E.overlaps());for(const f of D.folders){const u=E.under(...E.spot("g:"+f.id));if(u!=="g:"+f.id)bad.push("입체 누르기 "+f.id+" "+u)}
-const f=D.folders[0],a=E.spot("g:"+f.id);pe("pointerdown",...a);pe("pointermove",a[0]-60,a[1]-45);const b=E.spot("g:"+f.id);pe("pointerup",a[0]-60,a[1]-45);if(Math.hypot(b[0]-a[0]+60,b[1]-a[1]+45)>2)bad.push("입체 끌기 "+(b[0]-a[0])+","+(b[1]-a[1]));if(E.overlaps())bad.push("입체 끌기 뒤 겹침");press("g:"+f.id,2);await w(50);if(E.count()[0]!==e+f.files.length)bad.push("입체 펼치기 "+E.count()[0]);if(X.fns.length){E.level("x");if(E.overlaps())bad.push("입체 함수 겹침 "+E.overlaps());for(let i=0;i<X.fns.length;i+=Math.ceil(X.fns.length/40)){const u=E.under(...E.spot(fid(i)));if(u!==fid(i))bad.push("입체 함수 누르기 "+fid(i)+" "+u)}}E.level("g");q("[data-turn=flat]").click();if(E.mode()!=="flat"||!q("#tall").hidden)bad.push("평면으로 바꾸기")}
 if(X.fns.length){const f=D.folders.find(f=>f.files.length>1)??D.folders[0];await at("code");E.level("g");const n0=E.count()[0];press("g:"+f.id,2);await w(400);if(E.count()[0]!==n0+f.files.length)bad.push("펼치기 "+f.id);if(hash()!=="g:"+f.id)bad.push("누르기 "+hash());E.level("f");if(E.overlaps())bad.push("파일 겹침 "+E.overlaps());E.level("x");if(E.overlaps())bad.push("함수 겹침 "+E.overlaps());const boxes=E.count()[0],want=D.folders.length+X.files.length+new Set(X.fns.map((_,i)=>fid(i))).size;if(boxes!==want)bad.push("함수 상자 "+boxes+"/"+want);E.level("g");for(let i=0;i<X.fns.length;i+=Math.ceil(X.fns.length/60)){await at(fid(i));if(!q("#side h2").textContent.includes(X.fns[i].n))bad.push("함수 "+X.fns[i].n)}
 const c=X.calls.find(c=>c[0]!==c[1]);if(c){const p=E.path(fid(c[0]),fid(c[1]));if(p?.length!==1)bad.push("길 찾기");await at(fid(c[0]));q("[data-from]").click();await at(fid(c[1]));if(!q("#side h2").textContent.includes("부르는 길"))bad.push("길 화면 "+q("#side h2").textContent);if(!E.impact(fid(c[1])).has(c[0]))bad.push("영향");await at(fid(c[1]));q("[data-imp]").click();if(!q("#side h2").textContent.includes("영향"))bad.push("영향 화면")}}}
 {const A=()=>q("#ans");await at("q:"+D.nodes[0].title);if(!q("#ans [data-s='n:"+D.nodes[0].id+"']"))bad.push("말로 찾기 "+A().textContent.slice(0,80));await at("c:MATCH (n:칸) RETURN count(n) AS n");if(q("#ans td")?.textContent!==String(D.nodes.length))bad.push("질의 "+A().textContent.slice(0,80));await at("c:CREATE (n)");if(!q("#ans [role=alert]"))bad.push("쓰기 질의를 막지 않음");{const type=async v=>{await at("ask");q("#aq").value=v;q("#aq").dispatchEvent(new KeyboardEvent("keydown",{key:"Enter",bubbles:true,cancelable:true}));for(let i=0;i<40&&hash()!=="q:"+v;i++)await w(50);await w(20)};await type("MATCH (n:칸)\\nRETURN count(n) AS n");if(q("#ans td")?.textContent!==String(D.nodes.length))bad.push("칸에 친 질의 "+A().textContent.slice(0,80));await type(D.nodes[0].title);if(!q("#ans [data-s='n:"+D.nodes[0].id+"']"))bad.push("칸에 친 말 "+A().textContent.slice(0,80));await type(EX[0][0]);if(!/^\\d+줄, /.test(A().textContent)||q("#aq").value!==EX[0][0])bad.push("보기 이름 "+A().textContent.slice(0,80))}for(const [t,s] of EX){await at("c:"+s);if(q("#ans [role=alert]")||q("#ans .bad"))bad.push("보기 질의 "+t+" "+A().textContent.slice(0,80))}if(X?.fns.length){await at("c:MATCH (f:Function) RETURN f LIMIT 3");q("#lit").click();await w(600);if(tab!=="code"||E.lights()!==new Set([0,1,2].map(fid)).size)bad.push("그림에서 보기 "+tab+" "+E.lights());E.level("g")}if(V.mean&&!index().v)bad.push("뜻 자료의 수가 다름")}
