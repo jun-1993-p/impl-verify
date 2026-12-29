@@ -195,7 +195,7 @@ test("결과 화면에 흐름, 판정, 코드, 코드 연결이 모두 들어간
   put("maps.json", { out: "map.html", overview: "logic.json", target: "repo", verdicts: "v.json" });
   const r = run("make-maps.mjs", path.join(w, "maps.json"), "--no-check-browser");
   assert.equal(r.status, 0, r.stdout + r.stderr);
-  const s = readFileSync(path.join(w, "system.html"), "utf8"),
+  const s = readFileSync(path.join(w, "atlas.html"), "utf8"),
     get = (id) => JSON.parse(new RegExp(`<script id="${id}" type="application/json">([\\s\\S]*?)</script>`).exec(s)[1]),
     D = get("data"),
     V = get("view");

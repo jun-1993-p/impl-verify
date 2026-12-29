@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// 만들어 둔 결과(system.html)에 묻습니다. 대상 코드나 다른 파일은 필요 없습니다.
+// 만들어 둔 결과(atlas.html)에 묻습니다. 대상 코드나 다른 파일은 필요 없습니다.
 // 사용법: node ask.mjs find "동의를 거둬들이는 곳" [--in <결과 폴더>] [--n 10] [--json]     글자와 뜻으로 찾기
 //         node ask.mjs cypher "MATCH (a:Function)-[:CALLS]->(b) RETURN b.name, count(*) AS n ORDER BY n DESC LIMIT 5" [--in ..] [--json]
 //         node ask.mjs schema                                                            그래프에 있는 이름표, 속성, 관계
@@ -33,18 +33,19 @@ if (mode === "schema") {
 if (!["find", "cypher", "serve"].includes(mode) || (mode !== "serve" && !text?.trim()))
   die('사용법: node ask.mjs find "찾을 말" | cypher "질의" | schema | serve   [--in <결과 폴더>]');
 const home = path.join(os.homedir(), "spec-atlas-results"),
+  // 결과 폴더의 화면. 예전 결과는 system.html
+  screen = (dir) => {
+    const f = path.join(dir, "atlas.html");
+    return existsSync(f) ? f : path.join(dir, "system.html");
+  },
   latest = () =>
     [home, path.join(os.homedir(), "impl-verify-results")]
       .filter((h) => existsSync(h))
-      .flatMap((h) => readdirSync(h).map((d) => path.join(h, d, "system.html")))
+      .flatMap((h) => readdirSync(h).map((d) => screen(path.join(h, d))))
       .filter((f) => existsSync(f))
       .sort((a, b) => statSync(b).mtimeMs - statSync(a).mtimeMs)[0]; // 뒤의 것은 예전 이름일 때의 결과
 const given = opt("--in"),
-  file = given
-    ? /\.html$/.test(given)
-      ? path.resolve(given)
-      : path.join(path.resolve(given), "system.html")
-    : latest();
+  file = given ? (/\.html$/.test(given) ? path.resolve(given) : screen(path.resolve(given))) : latest();
 if (!file || !existsSync(file)) die(`결과 화면이 없음: ${file ?? home}. --in으로 결과 폴더를 줄 것`);
 const html = readFileSync(file, "utf8"),
   part = (id) => {

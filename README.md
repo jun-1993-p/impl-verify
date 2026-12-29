@@ -16,7 +16,7 @@
 - **로직 지도:** 판단, 분기, 되돌아가는 길을 한 장으로 그립니다. 상자를 누르면 규칙이 보이고, 함수·조건 단위의 안쪽 지도로 들어갈 수도 있습니다.
 - **선 검사:** 지도의 선마다 코드에서 실제로 이어지는 길을 찾습니다. 순서가 반대이거나 답(예/아니오)이 틀린 선은 거절하고, 길을 못 찾은 선은 점선으로 그립니다. 값으로 넘긴 함수, 기다린 응답, 던진 오류까지 따라갑니다.
 - **흐름 따라가기:** 시작 칸부터 답을 고르며 한 칸씩 가 볼 수 있습니다.
-- **코드 탐색:** 폴더를 펼치면 파일이, 파일을 펼치면 함수가 나옵니다. 끌어 옮기고, 두 함수 사이의 길을 찾고, 바꾸면 영향받는 곳을 볼 수 있습니다. `입체`로 바꾸면 여러 곳에서 쓰는 코드일수록 높이 솟습니다.
+- **코드 탐색:** 폴더를 펼치면 파일이, 파일을 펼치면 함수가 나옵니다. 끌어 옮기고, 두 함수 사이의 길을 찾고, 바꾸면 영향받는 곳을 볼 수 있습니다.
 - **데이터 흐름:** 판단에 쓰인 값이 어디서 왔는지 보여 주고, 중요한 값이 다음 칸까지 전해지는지 검사합니다.
 - **변경 영향:** 새 커밋으로 다시 실행하면 다시 볼 작업과 칸을 골라 줍니다.
 - **빠진 기능 찾기:** 지도에 없는 폴더가 있으면, 넣거나 이유를 적기 전에는 끝나지 않습니다.
@@ -108,15 +108,12 @@ Claude Code에서 말로 요청합니다.
 
 | 파일 | 내용 |
 |---|---|
-| `system.html` | 한눈에 보는 화면. 흐름, 코드 탐색, 확인할 곳, 위키, 명세와의 차이, 실제 코드 |
-| `wiki/README.md` | 코드 위키의 첫 쪽. 흐름, 폴더, 작업, API 문서로 이어짐 |
-| `report.md` | 판정 요약, 작업별 근거, 차이와 한계 |
+| `atlas.html` | 한눈에 보는 화면. 흐름, 코드 탐색, 확인할 곳, 위키, 보고서, 명세와의 차이, 실제 코드 |
+| `atlas.md` | AI가 읽는 글. 판정, 차이와 한계, 흐름, 폴더, 더 묻는 법 |
 | `report-github.md` (요청할 때) | GitHub 저장소와 위키에 올릴 보고서. 지도는 Mermaid |
 | `report-velog.md` (요청할 때) | velog에 올릴 보고서. 지도는 KaTeX |
 | `report-text.md` (요청할 때) | 그 밖의 곳에 올릴 보고서. 지도는 글자 순서도 |
-| `map.png` | 로직 지도 그림 |
-| `verdicts.json`, `logic.json`, `in-*.json` | 판정과 지도 자료 |
-| `flow-check.txt` | 선마다 코드에서 찾은 길 |
+| `evidence/` | 근거 자료. 판정(`verdicts.json`), 지도 자료(`logic.json`, `in-*.json`), 선마다 코드에서 찾은 길(`flow-check.txt`) |
 
 ### 판정의 뜻
 
@@ -167,7 +164,7 @@ node scripts/check-verdicts.mjs examples/shop work/verdicts.json
 cp examples/shop/logic.json examples/shop/maps.json work/
 node scripts/flow.mts index examples/shop --db work/flow.db
 node scripts/graph.mts analyze examples/shop --db work/flow.db --out work/graph.json --maps work/logic.json --verdicts work/verdicts.json
-node scripts/make-maps.mjs work/maps.json   # work/system.html
+node scripts/make-maps.mjs work/maps.json   # work/atlas.html
 ```
 
 시험 8건 중 1건 실패, 1건 건너뜀이 정상입니다. 두 번째 명령은 실패한 시험이 있으므로 종료 코드 1로 끝납니다.
@@ -197,7 +194,7 @@ node scripts/ask.mjs serve     # 화면에서도 뜻으로 찾기. 이 컴퓨터
 ## 알아둘 점
 
 - 뜻으로 찾기에 쓸 모델과 부품(약 280MB)을 처음 한 번 `meaning/`에 받습니다. 필요 없으면 `start`에 `--no-meaning`을 붙입니다. 뜻 자료를 처음 만들 때 함수 2천 개에 1분 반쯤 걸리고, 다음부터는 바뀐 것만 계산합니다.
-- `system.html`에는 대상의 소스 코드(최대 4MB)와 저장소 주소가 들어가고, `wiki/`에도 함수 이름과 주소가 들어갑니다. 비공개 저장소의 결과를 공유할 때 주의하세요.
+- `atlas.html`에는 대상의 소스 코드(최대 4MB)와 저장소 주소가 들어가고, `atlas.md`에도 파일 이름과 주소가 들어갑니다. 비공개 저장소의 결과를 공유할 때 주의하세요.
 - 시험을 실행하면 **대상 저장소의 코드가 내 컴퓨터에서 실행됩니다.** 믿을 수 있는 저장소에만 쓰세요.
 - velog용 지도는 공개된 velog 소스의 변환 과정으로 확인했습니다. 올리기 전에 미리보기를 확인하세요. 휴대폰에서는 폭이 넘칠 수 있습니다.
 - 스킬은 대상 코드를 고치거나 원격에 올리지 않도록 지시합니다. 다만 대상의 시험이나 빌드 명령이 만드는 파일은 막지 못합니다.
