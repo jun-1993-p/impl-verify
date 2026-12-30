@@ -296,7 +296,7 @@ function analyze() {
           ).filter((x) => x && x !== name),
         };
       });
-    const blank = folders.filter((f) => f.files && !f.tool && !maps[0]?.L.folders?.[f.name]),
+    const blank = folders.filter((f) => f.files && !f.tool && !(f.omit && !f.on) && !maps[0]?.L.folders?.[f.name]),
       lost = folders.filter((f) => f.fns && f.cond && !f.on && !f.omit && !f.tool),
       stale = Object.keys(omit).filter(
         (k) => !folders.some((f) => f.name === k || f.name.startsWith(k.replace(/\/?$/, "/"))),
@@ -620,7 +620,12 @@ function analyze() {
       say(
         `지도에 칸이 있는 폴더 ${folders.filter((f) => f.on).length}개, 이유를 적고 뺀 폴더 ${folders.filter((f) => f.omit && !f.on).length}개`,
       );
-      for (const k of stale) say(`주의: omit의 ${k}에 맞는 폴더가 없음`);
+      for (const k of stale)
+        say(
+          existsSync(path.join(F.root, k))
+            ? `주의: omit의 ${k}에는 분석할 코드가 없음. 적지 않아도 됨`
+            : `주의: omit의 ${k}에 맞는 폴더가 대상에 없음. 이름을 확인할 것`,
+        );
       for (const f of lost)
         say(
           `문제: 지도에 없는 폴더 ${f.name}: 함수 ${f.fns}개, 조건 ${f.cond}개${f.starts.length ? `, 시작 ${f.starts.slice(0, 4).join(", ")}` : ""}${f.usedBy.length ? `, 부르는 곳 ${f.usedBy.slice(0, 3).join(", ")}` : ""}`,

@@ -1,5 +1,5 @@
 // JUnit XML 결과를 읽습니다. pytest, gotestsum, vitest, jest-junit, Maven, Gradle 등 대부분의 시험 도구가 이 형식을 냅니다.
-import { readdirSync } from "node:fs";
+import { readdirSync, readFileSync } from "node:fs";
 import path from "node:path";
 
 const decode = (s) =>
@@ -104,4 +104,46 @@ export function fileResolver(root) {
     memo.set(c.classname, hit);
     return hit;
   };
+}
+
+// cargo test는 JUnit XML을 내지 않으므로 화면 출력(표준 출력과 오류를 합친 것)을 읽습니다.
+// 시험 파일은 fn 이름으로 찾습니다. 하나로 정해지지 않으면 비워 둡니다.
+export function parseCargo(output, root) {
+  const sources = [...walkFiles(root)]
+      .filter((f) => f.endsWith(".rs"))
+      .map((f) => [f, readFileSync(path.join(root, f), "utf8")]),
+    out = [];
+  let running = null;
+  const locate = (name) => {
+    const parts = name.split("::"),
+      fn = new RegExp(`\\bfn\\s+${parts.pop().replace(/[^\p{L}\p{N}_]/gu, "")}\\b`, "u");
+    let hit = sources.filter(([, text]) => fn.test(text)).map(([f]) => f);
+    // 통합 시험(tests/x.rs)은 실행 중인 파일, 단위 시험은 모듈 이름이 들어 있는 파일
+    const narrow = (keep) => {
+      const n = hit.filter(keep);
+      if (n.length) hit = n;
+    };
+    if (running) narrow((f) => f === running || f.endsWith(`/${running}`));
+    for (const m of parts) narrow((f) => f.endsWith(`/${m}.rs`) || f.includes(`/${m}/`));
+    return hit.length === 1 ? hit[0] : null;
+  };
+  for (const line of output.split(/\r?\n/)) {
+    const at = /^\s*(?:Running (?:unittests )?(\S+\.rs)\b|Doc-tests )/.exec(line);
+    if (at) {
+      running = at[1]?.replace(/\\/g, "/") ?? null;
+      continue;
+    }
+    const m = /^test (.+?)(?: - should panic)? \.\.\. (ok|FAILED|ignored)\b/.exec(line);
+    if (!m) continue;
+    const doc = /^(\S+\.rs) - .*\(line (\d+)\)/.exec(m[1]);
+    out.push({
+      name: m[1],
+      classname: "",
+      file: doc ? doc[1].replace(/\\/g, "/") : locate(m[1]),
+      line: doc ? +doc[2] : null,
+      status: m[2] === "ok" ? "pass" : m[2] === "FAILED" ? "fail" : "skip",
+      message: null,
+    });
+  }
+  return out;
 }

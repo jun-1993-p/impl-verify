@@ -1114,7 +1114,7 @@ export function values(ctx: Source): Values {
   for (const c of outside) for (const a of c.args) for (const g of fnsIn(a.s)) events.get(c)!.add(g);
   for (const L of STO)
     if (!pts[L.o].size && !(L.syms ?? []).length)
-      for (const o of pts[L.v]) if (O[o].fn) later.push({ file: L.at.file, p: L.at.p, fn: O[o].fn! });
+      for (const o of pts[L.v] ?? []) if (O[o].fn) later.push({ file: L.at.file, p: L.at.p, fn: O[o].fn! });
   for (const c of outside) {
     edge(c.recv, c.r);
     for (const a of c.args) {

@@ -5,6 +5,7 @@
 //   node run-tests.mjs <대상> --cmd "npx vitest run --reporter=junit --outputFile={junit}"
 //   node run-tests.mjs <대상> --cmd "gotestsum --junitfile {junit} ./..."
 //   node run-tests.mjs <대상> --cmd "mvn -q test" --junit "target/surefire-reports/*.xml"     (결과 위치가 정해진 도구)
+//   node run-tests.mjs <대상> --cmd "cargo test --no-fail-fast"     (XML 대신 화면 출력을 읽음)
 //   XML이 없거나 시험이 0건이면 실패로 끝냅니다. 이번 실행 전에 만들어진 XML은 읽지 않습니다.
 // 방법 2. node:test: glob을 주면 파일마다 따로 돌립니다.
 // 사용법: node run-tests.mjs <대상 폴더> <테스트 파일 glob, 쉼표 구분> [--out 파일.json] [--skip-pretest] [--concurrency N]
@@ -22,7 +23,7 @@ import { spawn, spawnSync } from "node:child_process";
 import os from "node:os";
 import { existsSync, globSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import path from "node:path";
-import { fileResolver, isTestFile, parseJUnit, walkFiles } from "./junit.mjs";
+import { fileResolver, isTestFile, parseCargo, parseJUnit, walkFiles } from "./junit.mjs";
 
 const args = process.argv.slice(2);
 const flag = (name) => args.includes(name);
@@ -34,12 +35,13 @@ const outFile = valueOf("--out");
 const skipPretest = flag("--skip-pretest");
 const cmd = valueOf("--cmd"),
   junit = valueOf("--junit");
+const cargo = !!cmd && /\bcargo(\s+\+\S+)?\s+test\b/.test(cmd) && !cmd.includes("{junit}") && !junit;
 const positional = args.filter(
   (a, i) => !a.startsWith("--") && !["--out", "--concurrency", "--cmd", "--junit"].includes(args[i - 1]),
 );
 const [root, globList] = positional;
 
-if (!root || (!globList && !cmd) || (cmd && !cmd.includes("{junit}") && !junit)) {
+if (!root || (!globList && !cmd) || (cmd && !cargo && !cmd.includes("{junit}") && !junit)) {
   process.stderr.write(
     '사용법: node run-tests.mjs <대상 폴더> <테스트 파일 glob, 쉼표 구분> [--out 파일.json] [--skip-pretest]\n        node run-tests.mjs <대상 폴더> --cmd "<시험 명령, {junit} 포함>" [--junit "결과 xml glob"] [--out 파일.json]\n',
   );
@@ -92,11 +94,12 @@ if (cmd) {
     file = path.join(tmp, "junit.xml").replace(/\\/g, "/"),
     started = Date.now();
   const r = await new Promise((done) => {
-    const c = spawn(cmd.replaceAll("{junit}", file), { cwd: absRoot, shell: true });
+    // cargo는 어느 파일을 돌리는지를 표준 오류에 적으므로 순서가 섞이지 않게 한 줄기로 받음
+    const c = spawn(cargo ? `${cmd} 2>&1` : cmd.replaceAll("{junit}", file), { cwd: absRoot, shell: true });
     let o = "";
     for (const s of [c.stdout, c.stderr])
       s.setEncoding("utf8").on("data", (d) => {
-        o = (o + d).slice(-20000);
+        o = cargo ? o + d : (o + d).slice(-20000);
       });
     c.on("error", (e) => done({ code: -1, o: String(e) }));
     c.on("close", (code) => done({ code, o }));
@@ -112,14 +115,17 @@ if (cmd) {
     ],
     xml = found.filter((f) => statSync(f).mtimeMs >= started - 1000);
   const locate = fileResolver(absRoot),
-    cases = xml.flatMap((f) => parseJUnit(readFileSync(f, "utf8"))).map((c) => ({ ...c, file: locate(c) }));
+    cases = cargo
+      ? parseCargo(r.o, absRoot)
+      : xml.flatMap((f) => parseJUnit(readFileSync(f, "utf8"))).map((c) => ({ ...c, file: locate(c) }));
   rmSync(tmp, { recursive: true, force: true });
   const count = (s) => cases.filter((c) => c.status === s).length,
-    bad = !xml.length
-      ? `JUnit 결과가 없음${found.length ? "(이번 실행 전에 만들어진 파일뿐임)" : ""}`
-      : !cases.length
-        ? "실행된 시험이 0건"
-        : null;
+    bad =
+      !cargo && !xml.length
+        ? `JUnit 결과가 없음${found.length ? "(이번 실행 전에 만들어진 파일뿐임)" : ""}`
+        : !cases.length
+          ? "실행된 시험이 0건"
+          : null;
   const failed = cases.filter((c) => c.status === "fail").map((c) => ({ file: c.file, name: c.name, hint: c.message }));
   // 명령이 실패했는데 실패한 시험이 없으면(수집 오류, 도구 오류) 따로 알림
   const odd = !bad && r.code !== 0 && !failed.length ? "시험은 실패가 없지만 명령이 오류로 끝남" : null;
