@@ -274,3 +274,28 @@ test("all.mjs: 커밋이 바뀐 뒤 다시 시작하면 무엇을 다시 볼지 
   assert.match(b.out, /다시 그릴 칸 \(직접 바뀜\): 음수 \[logic\.json\]/);
   assert.match(b.out, /확인할 칸 \(2번 건너까지\): 부름, 멈춤인가, 멈춤, 저장, 기록/);
 });
+
+test("all.mjs start: atlas.json을 찾아 쓰고, 없으면 md를 모은다", async () => {
+  const P = at("plan"),
+    put = (f, s) => {
+      mkdirSync(path.dirname(path.join(P, f)), { recursive: true });
+      writeFileSync(path.join(P, f), s);
+    };
+  put("src/block.js", "export function block(id) {\n  return id;\n}\n");
+  put("README.md", "# 가게\n계정을 차단한다.\n");
+  const start = (W) => run("all.mjs", "start", P, "--work", W, "--no-meaning");
+
+  const md = await start(at("plan-md"));
+  assert.equal(md.code, 0, md.out);
+  assert.match(md.out, /대상 1, 위키 0, 이슈 0/);
+  assert.ok(existsSync(path.join(at("plan-md"), "spec-docs/repo/README.md")));
+  const lack = await run("all.mjs", "finish", at("plan-md"));
+  assert.match(lack.out, /명세 대조:/);
+
+  put(".scratch/a/atlas.json", JSON.stringify({ notice: "AI가 작성했습니다", tasks: [{ id: "B01", title: "차단" }] }));
+  const atlas = await start(at("plan-atlas"));
+  assert.equal(atlas.code, 0, atlas.out);
+  assert.match(atlas.out, /atlas\.json 1개를 씀/);
+  assert.match(atlas.out, /AI가 작성했습니다/);
+  assert.ok(!existsSync(path.join(at("plan-atlas"), "spec-docs")));
+});
