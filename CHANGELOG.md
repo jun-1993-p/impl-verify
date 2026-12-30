@@ -4,6 +4,9 @@
 
 ## 다음 판
 
+- 프로젝트 안에 `atlas.json`(`spec-redefine`이 만듦)이 있으면 그것을 명세로 씀. 커밋하지 않은 파일도 로컬 폴더에서 찾음
+- `atlas.json`이 없으면 GitHub 위키, 이슈, 대상의 md 전체를 `spec-docs/`에 모음. 읽지 않고 지도만 만들려면 이유를 적어야 함
+- 명세에 `folder`가 없는 작업은 저장소의 시험 전체에서 시나리오 이름을 찾음
 - 결과 폴더는 사람용 `atlas.html`, AI용 `atlas.md`, 근거 자료 `evidence/`만 남김. `report.md`와 `wiki/`는 복사하지 않고, 내용은 두 파일 안에 있음
 - 결과 화면의 이름을 `system.html`에서 `atlas.html`로 바꿈. `ask.mjs`는 예전 이름의 결과도 찾음
 - 코드 탐색의 입체 보기를 없앰

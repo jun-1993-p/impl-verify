@@ -209,3 +209,38 @@ test("결과 화면에 흐름, 판정, 코드, 코드 연결이 모두 들어간
   for (const x of ["명세값", "코드값", "<code>app</code>", ...L.phases.map((p) => p.say)])
     assert.ok(s.slice(0, s.indexOf('<script id="data"')).includes(x), x);
 });
+
+test("atlas.json이 있으면 md의 블록보다 먼저 쓰고, 겹치는 ID에는 기능 이름을 붙인다", () => {
+  const root = at("atlas-spec"),
+    put = (f, s) => {
+      mkdirSync(path.dirname(path.join(root, f)), { recursive: true });
+      writeFileSync(path.join(root, f), s);
+    },
+    atlas = (feature) =>
+      JSON.stringify({
+        feature,
+        sources: [{ id: "US-01", text: "원문" }],
+        tasks: [
+          { id: "B01", title: "차단", requirements: [{ from: ["US-01"] }], outgoing: [{ receiver: "B02" }] },
+          { id: "B02", title: "보고" },
+        ],
+      });
+  put("old.md", '~~~json\n{ "id": "T01" }\n~~~\n');
+  put("assets/atlas.json", '{ "frames": {} }'); // tasks가 없는 같은 이름의 파일
+  put(".scratch/a/atlas.json", atlas("a"));
+  assert.equal(run("extract-spec.mjs", root, at("atlas-out"), "--target", root).status, 0);
+  assert.deepEqual(
+    json("atlas-out/index.json").map((x) => x.id),
+    ["B01", "B02"],
+  );
+  assert.equal(json("atlas-out/index.json")[0].folderExists, undefined);
+  assert.equal(json("atlas-out/B01.json").sources[0].text, "원문");
+
+  put(".scratch/b/atlas.json", atlas("b"));
+  assert.equal(run("extract-spec.mjs", root, at("atlas-two"), "--target", root).status, 0);
+  assert.deepEqual(
+    json("atlas-two/index.json").map((x) => x.id),
+    ["a-B01", "a-B02", "b-B01", "b-B02"],
+  );
+  assert.equal(json("atlas-two/b-B01.json").outgoing[0].receiver, "b-B02");
+});

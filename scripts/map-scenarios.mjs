@@ -118,7 +118,7 @@ function byRun(files, scenarios, folder) {
   const mine = ranCases.filter((c) =>
       c.file
         ? files.includes(c.file)
-        : files.length && `/${c.classname}`.endsWith(`/${folder.replace(/^(src|lib|app)\//, "")}`),
+        : files.length && (!folder || `/${c.classname}`.endsWith(`/${folder.replace(/^(src|lib|app)\//, "")}`)),
     ),
     found = {},
     matched = [],
@@ -146,7 +146,8 @@ for (const item of index) {
     item.folder ? path.join(absRoot, "src", item.folder) : null,
   ].filter((d) => d && existsSync(d) && statSync(d).isDirectory());
   const dir = cands[0] ?? null;
-  const { titles, files } = dir ? titlesIn(dir) : { titles: [], files: [] };
+  // 명세에 folder가 없으면(atlas.json) 저장소의 시험 전체에서 이름을 찾음
+  const { titles, files } = dir ? titlesIn(dir) : item.folder ? { titles: [], files: [] } : titlesIn(absRoot);
   if (dir) for (const f of mirrored(item.folder)) if (!files.includes(f)) files.push(f);
   const total = item.scenarios.length;
 
