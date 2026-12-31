@@ -1,10 +1,13 @@
 #!/usr/bin/env node
 // 스킬 전체를 두 번의 명령으로 끝냅니다. 사이에 사람(에이전트)이 읽고 정하는 일만 남습니다.
-//   node all.mjs start  <대상 경로|GitHub 주소> --work <작업 폴더> [--spec <명세 폴더>] [--ids "D01-D17,R05"] [--test "<시험 명령 또는 glob>"] [--here]
+//   node all.mjs start  <대상 경로|GitHub 주소> --work <작업 폴더> [--spec <명세 폴더>] [--requirements <요구 파일>] [--ids "D01-D17,R05"] [--test "<시험 명령 또는 glob>"] [--here]
 //     대상의 최신 등록 커밋과 위키 준비 → 의존성 → 명세 찾기(atlas.json, 없으면 위키·이슈·md 전체)와 추출 → (동시에) 호출 색인, 언급 세기, 시험 → 코드 훑기(폴더와 시작점), 앞선 결과가 있으면 변경 영향 → 시나리오 대응 → 가짜 찾기 → 판정 초안 → 할 일 출력
 //     로컬 폴더라도 origin이 있으면 원격의 최신 커밋을 따로 받아 씁니다. 원본 폴더는 건드리지 않습니다. --here면 그 폴더를 그대로 씁니다.
-//   node all.mjs finish <작업 폴더> [--out <결과 폴더>]
+//   node all.mjs finish <작업 폴더> [--out <결과 폴더>] [--keep]
 //     빠진 것이 있으면 목록을 내고 멈춥니다. 다 있으면: 명세 입력 직접 비교 → 판정·가짜 검사 → (동시에) 지도 선 검사, 코드 분석(지도에서 빠진 폴더, 값의 출처, API, 신호, 보안) → 지도, 화면, 위키 → 보고서 검사 → 결과 복사
+//     끝나면 받은 복사본의 node_modules와 target을 지웁니다. --keep이면 둡니다.
+//   node all.mjs clean [<작업 폴더나 그 상위 폴더>] [--yes]
+//     남은 작업 폴더와 크기를 보여 줍니다(기본 ~/spec-atlas-work). --yes를 주면 지웁니다.
 // 건너뛴 단계는 모두 화면과 state.json에 남습니다. 조용히 넘어가지 않습니다.
 import { spawn, spawnSync } from "node:child_process";
 import { copyFileSync, existsSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
@@ -12,7 +15,10 @@ import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { atlasMd } from "./atlas-md.mjs";
+import { checkRows } from "./report-rows.mjs";
 import { collectDocs, findAtlas, githubRepo } from "./spec-source.mjs";
+import { isCommand, mergeRuns, testSuites } from "./test-suites.mjs";
+import { human, readMark, removeHeavy, size, workDirs, writeMark } from "./work-dir.mjs";
 
 const here = path.dirname(fileURLToPath(import.meta.url)),
   [mode, first, ...rest] = process.argv.slice(2),
@@ -49,18 +55,32 @@ const cut = (s, n = 12) => {
   const l = s.split("\n");
   return (l.length > n ? [...l.slice(0, n), `… 외 ${l.length - n}줄`] : l).join("\n  ");
 };
-if (!["start", "finish"].includes(mode) || !first || (mode === "start" && !opt("--work")))
+if (mode === "clean") {
+  const args = process.argv.slice(3),
+    from = path.resolve(args.find((x) => !x.startsWith("--")) ?? path.join(os.homedir(), "spec-atlas-work")),
+    list = workDirs(from);
+  if (!list.length) say(`작업 폴더가 없음: ${from}`);
+  for (const { dir, state } of list) {
+    const n = human(size(dir));
+    if (args.includes("--yes")) {
+      rmSync(dir, { recursive: true, force: true });
+      say(`지움 ${n}  ${dir}`);
+    } else say(`${n}  ${state}  ${dir}`);
+  }
+  if (list.length && !args.includes("--yes")) say("지우려면 같은 명령에 --yes를 붙임. 결과 폴더는 지우지 않음");
+} else if (!["start", "finish"].includes(mode) || !first || (mode === "start" && !opt("--work")))
   die(
-    "사용법: node all.mjs start <대상> --work <작업 폴더> [--spec 폴더] [--ids 목록] [--test 명령] [--here]\n        node all.mjs finish <작업 폴더> [--out 결과 폴더]",
+    "사용법: node all.mjs start <대상> --work <작업 폴더> [--spec 폴더] [--requirements 파일] [--ids 목록] [--test 명령] [--here]\n        node all.mjs finish <작업 폴더> [--out 결과 폴더] [--keep]\n        node all.mjs clean [작업 폴더] [--yes]",
     2,
   );
-
-if (mode === "start") {
+else if (mode === "start") {
   const W = path.resolve(opt("--work")),
     w = (f) => path.join(W, f),
     steps = {},
     skipped = [];
   mkdirSync(W, { recursive: true });
+  const reqFile = opt("--requirements") ? path.resolve(opt("--requirements")) : null;
+  if (reqFile && !existsSync(reqFile)) die(`요구 파일이 없음: ${reqFile}`);
   const note = (name, r, text) => {
       steps[name] = { code: r.code, sec: r.sec };
       say(`[${name}] ${r.sec ? `${r.sec}초 ` : ""}${cut(text ?? r.all)}`);
@@ -73,6 +93,9 @@ if (mode === "start") {
 
   // 1. 대상과 위키
   let source = first;
+  const target = /^(https:\/\/|git@)/.test(first) ? first : path.resolve(first),
+    mark = readMark(W);
+  if (mark && mark.target !== target) die(`작업 폴더가 다른 대상의 것임(${mark.target}). 새 폴더를 줄 것`);
   const git = (...a) => {
     const r = spawnSync("git", a, { encoding: "utf8" });
     return r.status === 0 ? r.stdout.trim() : null;
@@ -91,16 +114,17 @@ if (mode === "start") {
       );
     }
   }
+  const before = existsSync(w("state.json")) ? json(w("state.json")) : null;
+  if (!before && !mark && ["spec", "flow.db", "tests.json"].some((x) => existsSync(w(x))))
+    die(`작업 폴더에 다른 자료가 있음: ${W}. 새 폴더를 줄 것`);
+  writeMark(W, target, false);
   const f = await run("fetch-target.mjs", source, W);
   if (f.code) die(`대상을 준비하지 못함\n${f.all}`);
   const { root, commit, wiki, kind } = JSON.parse(f.out),
     name = path.basename(root),
     cloned = kind !== "local";
   // 앞서 이 폴더에서 다른 커밋이나 범위로 만든 결과가 섞이지 않도록
-  const before = existsSync(w("state.json")) ? json(w("state.json")) : null;
-  if (!before && ["spec", "flow.db", "tests.json"].some((x) => existsSync(w(x))))
-    die(`작업 폴더에 다른 자료가 있음: ${W}. 새 폴더를 줄 것`);
-  if (before)
+  if (before || mark)
     for (const x of [
       "spec",
       "spec-all",
@@ -120,13 +144,17 @@ if (mode === "start") {
     );
 
   // 2. 의존성. 여기서 받은 복사본에만 설치
-  if (existsSync(path.join(root, "package-lock.json")) && !existsSync(path.join(root, "node_modules"))) {
-    if (!cloned) skip("의존성", "원본 폴더에는 설치하지 않음. node_modules가 없어 시험이 실패할 수 있음");
+  const suites = opt("--test") ? [{ dir: "", test: opt("--test") }] : testSuites(root);
+  for (const dir of new Set(["", ...suites.map((s) => s.dir)])) {
+    const at = path.join(root, dir),
+      step = dir ? `의존성 ${dir}` : "의존성";
+    if (!existsSync(path.join(at, "package-lock.json")) || existsSync(path.join(at, "node_modules"))) continue;
+    if (!cloned) skip(step, "원본 폴더에는 설치하지 않음. node_modules가 없어 시험이 실패할 수 있음");
     else {
       const t = Date.now(),
-        r = spawnSync("npm ci --no-audit --no-fund", { cwd: root, encoding: "utf8", shell: true, maxBuffer: 1 << 27 });
+        r = spawnSync("npm ci --no-audit --no-fund", { cwd: at, encoding: "utf8", shell: true, maxBuffer: 1 << 27 });
       note(
-        "의존성",
+        step,
         { code: r.status, sec: Math.round((Date.now() - t) / 1000) },
         r.status ? `npm ci 실패: ${r.stderr.slice(-800)}` : "npm ci 완료",
       );
@@ -179,8 +207,17 @@ if (mode === "start") {
         ? Array.from({ length: +m[3] - +m[2] + 1 }, (_, i) => `${m[1]}${String(+m[2] + i).padStart(m[2].length, "0")}`)
         : [x];
     });
-  if (specDir) {
-    note("명세 추출", await run("extract-spec.mjs", specDir, w("spec-all"), "--target", root));
+  if (specDir || reqFile) {
+    const x = await run(
+      "extract-spec.mjs",
+      ...(specDir ? [specDir] : []),
+      w("spec-all"),
+      "--target",
+      root,
+      ...(reqFile ? ["--requirements", reqFile] : []),
+    );
+    note("명세 추출", x);
+    if (x.code) die("명세를 추출하지 못함");
     const all = existsSync(w("spec-all/index.json")) ? json(w("spec-all/index.json")) : [],
       hit = want.length ? all.filter((x) => want.includes(x.id)) : all;
     ids = want.length ? want : all.map((x) => x.id);
@@ -188,14 +225,18 @@ if (mode === "start") {
     mkdirSync(w("spec"), { recursive: true });
     save(w("spec/index.json"), hit);
     for (const x of hit) copyFileSync(w(`spec-all/${x.id}.json`), w(`spec/${x.id}.json`));
-    if (!ids.length && !docs) die("명세에서 작업을 찾지 못함. --ids로 작업 목록을 주거나 명세 폴더를 확인할 것");
-    const md = atlases.length
-      ? []
-      : readdirSync(specDir, { recursive: true })
-          .map(String)
-          .filter((x) => /\.md$/i.test(x) && !/(^|[\\/])\.git[\\/]/.test(x))
-          .map((x) => readFileSync(path.join(specDir, x), "utf8"))
-          .filter((t) => ids.some((x) => t.includes(x)));
+    if (!ids.length && !docs)
+      die(
+        "명세에서 작업을 찾지 못함. 산문이나 체크박스로 쓴 명세면 읽고 references/requirement-schema.md 형식의 요구 파일을 만들어 --requirements로 줄 것",
+      );
+    const md =
+      atlases.length || !specDir
+        ? []
+        : readdirSync(specDir, { recursive: true })
+            .map(String)
+            .filter((x) => /\.md$/i.test(x) && !/(^|[\\/])\.git[\\/]/.test(x))
+            .map((x) => readFileSync(path.join(specDir, x), "utf8"))
+            .filter((t) => ids.some((x) => t.includes(x)));
     notice =
       atlases.map((a) => a.data.notice).find(Boolean) ??
       md
@@ -205,30 +246,44 @@ if (mode === "start") {
       null;
   } else skip("명세 대조", "atlas.json도 md도 없음. 로직 지도만 만듦");
 
-  // 4. 시험 명령 찾기
-  const pkg = existsSync(path.join(root, "package.json")) ? json(path.join(root, "package.json")) : null,
-    has = (...a) => a.some((x) => existsSync(path.join(root, x))),
-    script = pkg?.scripts?.test ?? "",
-    globs = /\bnode\b.*--test/.test(script)
-      ? [...script.matchAll(/["']([^"']*\*[^"']*)["']|(?<=\s)([^\s"']*\*[^\s"']*)/g)].map((m) => m[1] ?? m[2])
-      : [];
-  const dep = { ...pkg?.dependencies, ...pkg?.devDependencies },
-    test =
-      opt("--test") ??
-      (globs.length
-        ? globs.join(",")
-        : dep.vitest
-          ? "npx vitest run --reporter=junit --outputFile={junit}"
-          : has("pytest.ini", "pyproject.toml", "conftest.py", "setup.cfg", "tox.ini")
-            ? "python -B -m pytest -p no:cacheprovider -o junit_family=xunit1 --junitxml={junit}"
-            : has("go.mod")
-              ? "gotestsum --junitfile {junit} ./..."
-              : has("pom.xml")
-                ? "mvn -q test"
-                : null);
-  const isCmd = test && /\s/.test(test.trim()) && !/^[^\s]*\*/.test(test),
+  // 4. 시험 명령. 뿌리에 없으면 하위 폴더에서 찾은 것(위의 suites)
+  const sub = suites.filter((s) => s.dir),
+    test = suites.length ? (sub.length ? sub.map((s) => `${s.dir}: ${s.test}`).join(" / ") : suites[0].test) : null,
     testGlob =
-      isCmd || !test ? "**/*.{test,spec}.{js,ts,mjs,cjs,jsx,tsx,mts},**/test_*.py,**/*_test.{py,go,dart}" : test;
+      !test || sub.length || isCommand(test)
+        ? "**/*.{test,spec}.{js,ts,mjs,cjs,jsx,tsx,mts},**/test_*.py,**/*_test.{py,go,dart}"
+        : test;
+  if (sub.length) say(`[시험] 뿌리에 시험 명령이 없어 하위 폴더의 것을 씀: ${test}`);
+  const runSuite = (s, out) =>
+    run(
+      "run-tests.mjs",
+      path.join(root, s.dir),
+      ...(isCommand(s.test)
+        ? ["--cmd", s.test, ...(/^mvn/.test(s.test) ? ["--junit", "**/target/surefire-reports/*.xml"] : [])]
+        : [s.test]),
+      "--out",
+      out,
+    );
+  // 묶음을 차례로 돌리고 뿌리 기준의 tests.json 하나로 합침
+  const runTests = async () => {
+    if (!sub.length) return runSuite(suites[0], w("tests.json"));
+    const runs = [],
+      all = { code: 0, sec: 0, err: "" };
+    for (const [i, s] of suites.entries()) {
+      const out = w(`part-${i}.json`);
+      rmSync(out, { force: true });
+      const r = await runSuite(s, out);
+      runs.push({ ...s, result: existsSync(out) ? json(out) : { error: r.err.slice(-800) } });
+      rmSync(out, { force: true });
+      all.code ||= r.code;
+      all.sec += r.sec;
+      all.err += `${s.dir}: ${r.err}\n`;
+    }
+    const merged = mergeRuns(root, runs);
+    save(w("tests.json"), merged);
+    for (const b of merged.broken) skip(`시험 ${b.dir}`, b.why);
+    return all;
+  };
 
   // 5. 서로 기다릴 필요가 없는 일은 동시에
   const meaning = !rest.includes("--no-meaning");
@@ -244,15 +299,7 @@ if (mode === "start") {
       ? run("inventory.mjs", root, ids.join(","), "--out", w("inventory.json")).then((r) => note("언급 세기", r))
       : null,
     test
-      ? run(
-          "run-tests.mjs",
-          root,
-          ...(isCmd
-            ? ["--cmd", test, ...(/^mvn/.test(test) ? ["--junit", "**/target/surefire-reports/*.xml"] : [])]
-            : [test]),
-          "--out",
-          w("tests.json"),
-        ).then((r) => {
+      ? runTests().then((r) => {
           const t = existsSync(w("tests.json")) ? json(w("tests.json")) : {};
           note(
             "시험",
@@ -323,6 +370,7 @@ if (mode === "start") {
   }
   save(w("state.json"), {
     root,
+    cloned,
     commit,
     name,
     specDir,
@@ -337,6 +385,7 @@ if (mode === "start") {
     steps,
     skipped,
   });
+  writeMark(W, target, true);
 
   const js = existsSync(w("spec/index.json")) ? json(w("spec/index.json")) : [];
   say(`\n남은 일 (모두 해야 finish가 끝남). 작업 폴더: ${W}`);
@@ -364,7 +413,8 @@ if (mode === "start") {
 } else {
   const W = path.resolve(first),
     w = (f) => path.join(W, f);
-  if (!existsSync(w("state.json"))) die("state.json이 없음. start를 먼저 실행할 것");
+  if (!existsSync(w("state.json")) || readMark(W)?.complete === false)
+    die("start가 끝까지 되지 않았음. 같은 작업 폴더로 start를 다시 실행할 것");
   const S = json(w("state.json")),
     R = S.root,
     lack = [],
@@ -410,7 +460,10 @@ if (mode === "start") {
           )
       : [];
     if (no.length) lack.push(`links.json에 함수를 적거나 skip.json에 못 넣는 이유를 적을 작업: ${no.join(", ")}`);
-    if (!js) say("[명세 입력 직접 비교] 못 함: JS/TS만 지원");
+    if (!js)
+      say(
+        "[명세 입력 직접 비교] 못 함: JS/TS만 지원. 대신 시험 이름 대응과 시험 본문, 구현 코드를 읽어 판정하고, 이 사실을 보고서 한계에 적을 것",
+      );
   }
   if (lack.length) die(`아직 빠진 것이 있음\n${lack.map((x) => `- ${x}`).join("\n")}`);
   const step = (name, r, n) => {
@@ -507,11 +560,7 @@ if (mode === "start") {
         m = new RegExp(`^\\|\\s*${v}\\s*\\|\\s*(\\d+)`, "m").exec(report);
       if (!m || +m[1] !== n) E.push(`요약 표의 ${v}는 ${n}이어야 함 (지금 ${m?.[1] ?? "없음"})`);
     }
-    for (const v of V) {
-      const row = report.split("\n").find((l) => new RegExp(`^\\|\\s*${v.id}(?![\\w])`).test(l));
-      if (!row) E.push(`작업별 표에 ${v.id}가 없음`);
-      else if (!row.includes(v.verdict)) E.push(`${v.id}의 판정이 verdicts.json(${v.verdict})과 다름`);
-    }
+    E.push(...checkRows(report, V));
     for (const x of ["## 차이", "## 미구현과 확인 불가", "## 한계"])
       if (!report.includes(x)) E.push(`"${x}" 절이 없음`);
     if (S.notice && !report.split("\n").slice(0, 12).join("\n").includes(S.notice))
@@ -521,7 +570,10 @@ if (mode === "start") {
   if (!report.includes("{{로직 지도}}")) E.push("{{로직 지도}} 줄이 없음");
   say(`[보고서] ${E.length ? E.map((x) => `문제: ${x}`).join("\n  ") : "판정 파일과 같음"}`);
   if (E.length) bad.push("보고서");
-  if (bad.length) die(`\n끝나지 않음. 고칠 것: ${[...new Set(bad)].join(", ")}`);
+  if (bad.length)
+    die(
+      `\n끝나지 않음. 고칠 것: ${[...new Set(bad)].join(", ")}\n작업 폴더는 고쳐서 다시 실행할 수 있게 남겨 둠: ${W}`,
+    );
 
   // 5. 결과 복사. 지도 자리에는 위치와 선 검사 결과를 적음
   const out = path.resolve(
@@ -551,6 +603,15 @@ if (mode === "start") {
     );
   for (const x of S.skipped) say(`건너뛴 단계: ${x.name} (${x.why})`);
   if (blind) say(`주의: ${blind}`);
+  // 결과를 옮겼으므로 받은 복사본의 무거운 산출물은 지움. 사용자의 폴더(--here, origin 없음)는 건드리지 않음
+  if (S.cloned && !rest.includes("--keep") && path.resolve(R).startsWith(W + path.sep)) {
+    const gone = removeHeavy(R);
+    if (gone.length)
+      say(
+        `지움 ${human(gone.reduce((n, x) => n + x.n, 0))}: ${gone.map((x) => x.rel).join(", ")} (남기려면 --keep. finish를 다시 하려면 start부터)`,
+      );
+  }
+  say(`작업 폴더는 남아 있음: ${W}. 필요 없으면 node "${path.join(here, "all.mjs")}" clean "${W}" --yes`);
   say(
     `\n모두 끝남: ${out}\n선 ${count.length}개: 증명 ${ok}(사건을 거침 ${wait}), 점선 ${soft}\n묻기: node "${path.join(here, "ask.mjs")}" find "찾을 말" --in "${out}"   화면에서 뜻으로 찾기: ... serve --in "${out}"`,
   );

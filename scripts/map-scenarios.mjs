@@ -149,6 +149,11 @@ for (const item of index) {
   // 명세에 folder가 없으면(atlas.json) 저장소의 시험 전체에서 이름을 찾음
   const { titles, files } = dir ? titlesIn(dir) : item.folder ? { titles: [], files: [] } : titlesIn(absRoot);
   if (dir) for (const f of mirrored(item.folder)) if (!files.includes(f)) files.push(f);
+  // Rust의 단위 시험은 구현 파일 안에 있어 파일 이름으로 찾을 수 없으므로, 실행 결과의 파일을 더함
+  const own = item.folder?.replace(/^(src|lib|app)\//, "").replace(/\/$/, "");
+  for (const { file: f } of ranCases)
+    if (f?.endsWith(".rs") && !files.includes(f) && (!own || `/${f}`.includes(`/${own}/`) || f.endsWith(`/${own}.rs`)))
+      files.push(f);
   const total = item.scenarios.length;
 
   let cc = dir ? casesCoverage(dir, total) : null;

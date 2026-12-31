@@ -1633,6 +1633,7 @@
         // 이 결과에 없는 것을 묻는 보기는 뺌
       ].filter(
         ([, x]) =>
+          [...x.matchAll(/\[:(\w+)/g)].every((m) => (GW ??= FD.world(D, V)).rels.some((r) => r.type === m[1])) &&
           (X?.fns.length || !x.includes(":Function")) &&
           (all.length || !x.includes(":Task")) &&
           (X || !x.includes(":Folder")),
